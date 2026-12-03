@@ -1,0 +1,281 @@
+import React, { useState } from 'react';
+import { NavLink, useNavigate, useLocation } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import {
+  LayoutDashboard,
+  Users,
+  CalendarCheck,
+  FileBarChart,
+  Eye,
+  UserCog,
+  Settings as SettingsIcon,
+  LogOut,
+  ChevronDown,
+  Clock,
+  Sparkles,
+  Calendar,
+  Menu,
+  X
+} from 'lucide-react';
+
+export default function Layout({ children }) {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const handleLogout = () => {
+    logout();
+    navigate('/login');
+  };
+
+  // Dynamic Page Header Info
+  const getHeaderInfo = () => {
+    const path = location.pathname;
+    switch (path) {
+      case '/':
+        return { title: 'Dashboard', subtitle: 'Live attendance metrics and today\'s shift overview' };
+      case '/employees':
+        return { title: 'Staff Directory', subtitle: 'Manage office workforce and employee records' };
+      case '/attendance':
+        return { title: 'Daily Attendance', subtitle: 'Real-time check-in, check-out, and shift logs' };
+      case '/reports':
+        return { title: 'Attendance Reports', subtitle: 'Generate, filter, and export staff attendance data' };
+      case '/monitoring':
+        return { title: 'Live Monitoring', subtitle: 'Real-time office presence and break tracking' };
+      case '/users':
+        return { title: 'User Management', subtitle: 'Configure system logins and account access roles' };
+      case '/settings':
+        return { title: 'System Settings', subtitle: 'Account preferences, security, and office network rules' };
+      case '/portal':
+        return { title: 'Staff Attendance Terminal', subtitle: 'Live clock-in, break tracking, and monthly summary' };
+      case '/my-calendar':
+        return { title: 'My Attendance Calendar', subtitle: 'Browse past attendance history and monthly breakdown' };
+      default:
+        return { title: 'Office Attendance', subtitle: 'CyberX Soft Management Console' };
+    }
+  };
+
+  const headerInfo = getHeaderInfo();
+
+  // Role-based Nav items
+  const adminNav = [
+    { label: 'Dashboard', path: '/', icon: LayoutDashboard },
+    { label: 'Staff Directory', path: '/employees', icon: Users },
+    { label: 'Daily Attendance', path: '/attendance', icon: CalendarCheck },
+    { label: 'Live Monitoring', path: '/monitoring', icon: Eye },
+    { label: 'Reports & Export', path: '/reports', icon: FileBarChart },
+    { label: 'User Logins', path: '/users', icon: UserCog },
+    { label: 'Settings', path: '/settings', icon: SettingsIcon },
+  ];
+
+  const inchargeNav = [
+    { label: 'Live Monitoring', path: '/monitoring', icon: Eye },
+    { label: 'Reports & Export', path: '/reports', icon: FileBarChart },
+    { label: 'Settings', path: '/settings', icon: SettingsIcon },
+  ];
+
+  const employeeNav = [
+    { label: 'Punch Machine', path: '/portal', icon: Clock },
+    { label: 'My Calendar', path: '/my-calendar', icon: Calendar },
+    { label: 'Account Settings', path: '/settings', icon: SettingsIcon },
+  ];
+
+  let navItems = employeeNav;
+  if (user?.role === 'admin') navItems = adminNav;
+  else if (user?.role === 'incharge') navItems = inchargeNav;
+
+  const NavLinksContent = () => (
+    <div className="space-y-1">
+      <div className="px-3 pb-2 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+        Navigation
+      </div>
+      {navItems.map((item) => {
+        const Icon = item.icon;
+        const isActive = location.pathname === item.path;
+        return (
+          <NavLink
+            key={item.path}
+            to={item.path}
+            onClick={() => setMobileMenuOpen(false)}
+            className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+              isActive
+                ? 'bg-[#0f2d52] text-white border border-sky-400/25 shadow-xs'
+                : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+            }`}
+          >
+            <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-sky-400' : 'text-slate-400'}`} />
+            <span>{item.label}</span>
+          </NavLink>
+        );
+      })}
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-[#f8fafc] flex">
+      {/* ================= DESKTOP SIDEBAR ================= */}
+      <aside className="hidden lg:flex w-64 bg-[#081a30] text-white flex-col justify-between p-4 border-r border-slate-800 shrink-0 select-none">
+        <div>
+          {/* Logo Brand Header */}
+          <div className="flex items-center gap-3 px-2 py-3 mb-6 border-b border-slate-800/80">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-500 to-blue-600 flex items-center justify-center font-black text-white text-xs shadow-md shadow-sky-500/20 shrink-0">
+              CXS
+            </div>
+            <div>
+              <p className="text-sm font-bold tracking-tight text-white leading-none">CyberX Soft</p>
+              <p className="text-[10px] font-semibold text-slate-400 tracking-wider uppercase mt-1">Attendance Portal</p>
+            </div>
+          </div>
+
+          <NavLinksContent />
+        </div>
+
+        {/* User Card & Logout Bottom */}
+        <div className="pt-4 border-t border-slate-800/80">
+          <div className="flex items-center justify-between p-2 rounded-xl bg-slate-900/60 border border-slate-800">
+            <div className="flex items-center gap-2.5 overflow-hidden">
+              <div className="w-8 h-8 rounded-lg bg-sky-500/20 text-sky-400 border border-sky-400/30 flex items-center justify-center font-bold text-xs shrink-0">
+                {(user?.name || 'US').substring(0, 2).toUpperCase()}
+              </div>
+              <div className="truncate">
+                <p className="text-xs font-bold text-white truncate">{user?.name}</p>
+                <p className="text-[10px] text-slate-400 capitalize">{user?.role}</p>
+              </div>
+            </div>
+            <button
+              onClick={handleLogout}
+              className="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-slate-800 rounded-lg transition"
+              title="Sign out"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* ================= MOBILE SLIDE-OUT DRAWER ================= */}
+      {mobileMenuOpen && (
+        <div className="lg:hidden fixed inset-0 z-50 flex">
+          {/* Backdrop Overlay */}
+          <div
+            className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
+            onClick={() => setMobileMenuOpen(false)}
+          ></div>
+
+          {/* Slide-out Panel */}
+          <div className="relative w-72 max-w-[80vw] bg-[#081a30] text-white flex flex-col justify-between p-5 z-10 shadow-2xl">
+            <div>
+              <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-800">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-sky-500 to-blue-600 flex items-center justify-center font-bold text-white text-xs">
+                    CXS
+                  </div>
+                  <div>
+                    <p className="text-sm font-bold text-white leading-none">CyberX Soft</p>
+                    <p className="text-[10px] text-slate-400 uppercase mt-0.5">Portal</p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="p-1.5 text-slate-400 hover:text-white rounded-lg"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <NavLinksContent />
+            </div>
+
+            <div className="pt-4 border-t border-slate-800">
+              <button
+                onClick={handleLogout}
+                className="w-full py-2.5 px-3 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 font-semibold text-xs flex items-center justify-center gap-2 transition"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Sign out</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MAIN CONTENT AREA ================= */}
+      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
+        {/* Top Navbar */}
+        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 lg:px-8 py-3.5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            {/* Mobile Hamburger Toggle */}
+            <button
+              onClick={() => setMobileMenuOpen(true)}
+              className="lg:hidden p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+              title="Open Navigation"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+
+            <div className="truncate">
+              <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight truncate">
+                {headerInfo.title}
+              </h1>
+              <p className="text-[11px] sm:text-xs text-slate-400 hidden sm:block truncate">
+                {headerInfo.subtitle}
+              </p>
+            </div>
+          </div>
+
+          {/* User Profile Pill / Menu */}
+          <div className="relative shrink-0">
+            <button
+              onClick={() => setProfileOpen(!profileOpen)}
+              className="flex items-center gap-2.5 p-1.5 sm:px-3 sm:py-1.5 rounded-full bg-slate-50 hover:bg-slate-100 border border-slate-200/80 transition"
+            >
+              <div className="w-7 h-7 rounded-full bg-[#0d2a4a] text-white flex items-center justify-center text-xs font-bold">
+                {(user?.name || 'US').substring(0, 2).toUpperCase()}
+              </div>
+              <div className="hidden sm:block text-left text-xs pr-1">
+                <p className="font-bold text-slate-800 leading-none">{user?.name}</p>
+                <p className="text-[10px] text-slate-400 capitalize mt-0.5">{user?.role}</p>
+              </div>
+              <ChevronDown className="w-3.5 h-3.5 text-slate-400 hidden sm:block" />
+            </button>
+
+            {/* Profile Dropdown */}
+            {profileOpen && (
+              <div
+                className="absolute right-0 mt-2 w-48 bg-white rounded-2xl shadow-xl border border-slate-200/80 py-1.5 z-50 animate-in fade-in"
+                onMouseLeave={() => setProfileOpen(false)}
+              >
+                <div className="px-4 py-2 border-b border-slate-100">
+                  <p className="text-xs font-bold text-slate-800 truncate">{user?.name}</p>
+                  <p className="text-[10px] text-slate-400 truncate">@{user?.username}</p>
+                </div>
+                <NavLink
+                  to="/settings"
+                  onClick={() => setProfileOpen(false)}
+                  className="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+                >
+                  <SettingsIcon className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Account Settings</span>
+                </NavLink>
+                <button
+                  onClick={handleLogout}
+                  className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition text-left"
+                >
+                  <LogOut className="w-3.5 h-3.5 text-rose-500" />
+                  <span>Sign out</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </header>
+
+        {/* Page Canvas Body */}
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-full">
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+}
