@@ -1,43 +1,55 @@
 import express from 'express';
 import cors from 'cors';
+import morgan from 'morgan';
+import path from 'path';
+
+// Route imports (with .js extensions for ES Module compatibility)
 import authRoutes from './routes/authRoutes.js';
 import employeeRoutes from './routes/employeeRoutes.js';
 import attendanceRoutes from './routes/attendanceRoutes.js';
-import dashboardRoutes from './routes/dashboardRoutes.js';
+import punchRoutes from './routes/punchRoutes.js';
 import reportRoutes from './routes/reportRoutes.js';
 import userRoutes from './routes/userRoutes.js';
-import punchRoutes from './routes/punchRoutes.js';
+import settingRoutes from './routes/settingRoutes.js';
 
 const app = express();
 
-// CRITICAL: Required for cloud deployments (Render, Railway, Nginx, Cloudflare)
-// Ensures req.ip and req.headers['x-forwarded-for'] return real client IP for Office WiFi verification
+// Trust reverse proxy for accurate client public IP detection
 app.set('trust proxy', true);
 
-// CORS configuration (supports production domain or falls back to true in development)
-const allowedOrigins = process.env.CLIENT_URL 
-  ? [process.env.CLIENT_URL, 'http://localhost:5173', 'http://localhost:3000']
-  : true;
-
-app.use(cors({ 
-  origin: allowedOrigins, 
-  credentials: true 
+// Middleware
+app.use(cors({
+  origin: process.env.CLIENT_URL || '*',
+  credentials: true
 }));
-
 app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 
-// Health check endpoint (Used by cloud deployment services to check if server is alive)
+if (process.env.NODE_ENV !== 'production') {
+  app.use(morgan('dev'));
+}
+
+// Health check
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+  res.status(200).json({ status: 'OK', timestamp: new Date().toISOString() });
 });
 
-// Routes
+// Mounted Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/employees', employeeRoutes);
 app.use('/api/attendance', attendanceRoutes);
-app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/punch', punchRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/users', userRoutes);
-app.use('/api/punch', punchRoutes);
+app.use('/api/settings', settingRoutes);
+
+// Global error handler
+app.use((err, req, res, next) => {
+  console.error('Unhandled server error:', err.stack);
+  res.status(err.status || 500).json({
+    success: false,
+    message: err.message || 'Internal Server Error'
+  });
+});
 
 export default app;

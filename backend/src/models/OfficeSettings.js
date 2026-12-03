@@ -2,24 +2,31 @@ import mongoose from 'mongoose';
 
 const officeSettingsSchema = new mongoose.Schema(
   {
-    enforceOfficeIp: {
+    strictMode: {
       type: Boolean,
       default: false
     },
     officeIps: {
       type: [String],
-      default: ['127.0.0.1', '::1']
+      default: ['127.0.0.1']
     },
-    officeStartTime: {
+    shiftStart: {
       type: String,
-      default: '09:00:00'
+      default: '09:00'
     },
-    lateThresholdTime: {
+    lateThreshold: {
       type: String,
-      default: '09:30:00'
+      default: '09:30'
+    },
+    companyName: {
+      type: String,
+      default: 'CyberX Soft'
     }
   },
-  { timestamps: true }
+  {
+    timestamps: true
+  }
 );
 
-export default mongoose.model('OfficeSettings', officeSettingsSchema);
+const OfficeSettings = mongoose.models.OfficeSettings || mongoose.model('OfficeSettings', officeSettingsSchema);
+export default OfficeSettings;
