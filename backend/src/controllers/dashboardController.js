@@ -1,77 +1,69 @@
-import Employee from '../models/Employee.js';
 import Attendance from '../models/Attendance.js';
-import ActivityLog from '../models/ActivityLog.js';
-import { asyncHandler } from '../middleware/errorHandler.js';
-import { todayPKT } from '../utils/timezone.js';
+import Employee from '../models/Employee.js';
+import OfficeSettings from '../models/OfficeSettings.js';
 
-export const summary = asyncHandler(async (req, res) => {
-  const date = req.query.date || todayPKT();
+// Helper to get PKT Date string (YYYY-MM-DD)
+const getPKTDate = () => {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi' }).format(new Date());
+};
 
-  // Find active employees (supports both isActive boolean and status !== 'Inactive')
-  const active = await Employee.find({
-    $or: [{ isActive: true }, { status: 'Active' }, { status: { $ne: 'Inactive' } }]
-  });
-  const total = active.length;
-
-  // Find attendance for the given date (supports dateOnly or date string)
-  const recs = await Attendance.find({
-    $or: [{ dateOnly: date }, { date: date }]
-  }).populate('employeeId');
-
-  const c = (s) => recs.filter((r) => r.status === s).length;
-  const present = c('Present');
-  const absent = c('Absent');
-  const late = c('Late');
-  const leave = c('Leave');
-  const half = c('Half Day');
-  const duty = c('Official Duty');
-  const holiday = c('Holiday');
-  const marked = recs.length;
-
-  const attPct = total
-    ? parseFloat((((present + late + half * 0.5 + duty) / (total - holiday || 1)) * 100).toFixed(1))
-    : 0;
-
-  // Safely retrieve activity logs if available
-  let recentLogs = [];
+export const summary = async (req, res) => {
   try {
-    if (ActivityLog) {
-      recentLogs = await ActivityLog.find()
-        .populate('userId', 'name username fullName')
-        .sort({ timestamp: -1 })
-        .limit(10);
-    }
-  } catch (err) {
-    console.warn('ActivityLog fetch skipped:', err.message);
-  }
+    const queryDate = req.query.date || getPKTDate();
+    const startOfDay = new Date(`${queryDate}T00:00:00.000Z`);
+    const endOfDay = new Date(`${queryDate}T23:59:59.999Z`);
 
-  res.json({
-    success: true,
-    date,
-    totalActive: total,
-    present,
-    absent,
-    late,
-    leave,
-    halfDay: half,
-    officialDuty: duty,
-    holiday,
-    marked,
-    unmarked: Math.max(0, total - marked),
-    attendancePct: Math.max(0, Math.min(100, attPct)),
-    chart: [
-      { name: 'Present', value: present },
-      { name: 'Absent', value: absent },
-      { name: 'Late', value: late },
-      { name: 'Half Day', value: half },
-      { name: 'Leave', value: leave },
-      { name: 'Official Duty', value: duty },
-      { name: 'Holiday', value: holiday }
-    ],
-    absentList: recs.filter((r) => r.status === 'Absent'),
-    lateList: recs.filter((r) => r.status === 'Late'),
-    recent: recentLogs
-  });
-});
+    const [employees, todayRecords, settings] = await Promise.all([
+      Employee.find({ isActive: { $ne: false } }).sort({ fullName: 1, name: 1 }),
+      Attendance.find({
+        $or: [
+          { dateOnly: queryDate },
+          { date: queryDate },
+          { date: { $gte: startOfDay, $lte: endOfDay } }
+        ]
+      }).populate('employeeId', 'fullName name employeeCode employeeId department designation'),
+      OfficeSettings.findOne() || { shiftStart: '09:00', lateThreshold: '15' }
+    ]);
+
+    const totalActive = employees.length;
+    let present = 0;
+    let late = 0;
+    let halfDay = 0;
+    let onLeave = 0;
+
+    todayRecords.forEach((r) => {
+      if (r.status === 'Present') present++;
+      else if (r.status === 'Late') {
+        present++;
+        late++;
+      } else if (r.status === 'Half Day') {
+        halfDay++;
+        present += 0.5;
+      } else if (r.status === 'Leave' || r.status === 'On Leave') {
+        onLeave++;
+      }
+    });
+
+    const absent = Math.max(0, totalActive - Math.floor(present) - onLeave);
+    const attendancePct = totalActive > 0 ? Math.round((present / totalActive) * 100) : 0;
+
+    res.json({
+      success: true,
+      date: queryDate,
+      totalActive,
+      present: Math.round(present * 10) / 10,
+      absent,
+      late,
+      halfDay,
+      onLeave,
+      attendancePct,
+      records: todayRecords,
+      settings
+    });
+  } catch (error) {
+    console.error('Dashboard summary error:', error);
+    res.status(500).json({ success: false, message: 'Failed to retrieve dashboard summary' });
+  }
+};
 
 export default { summary };

@@ -1,538 +1,731 @@
-import { useEffect, useState } from 'react';
-import {
-  Plus,
-  Pencil,
-  Power,
-  Search,
-  X,
-  User,
-  Briefcase,
-  Building2,
-  Phone,
-  Mail,
-  Calendar,
-  Users,
-  CheckCircle2,
-  AlertCircle,
-  KeyRound,
-  Smartphone,
-  Eye,
-  EyeOff,
+import React, { useState, useEffect, useMemo } from 'react';
+import { 
+  Users, 
+  UserPlus, 
+  Search, 
+  Filter, 
+  Edit2, 
+  Trash2, 
+  Mail, 
+  Phone, 
+  Building2, 
+  X, 
+  AlertCircle, 
+  ShieldCheck, 
+  UserCheck 
 } from 'lucide-react';
 import api from '../api/axios.js';
 
 export default function Employees() {
-  const [list, setList] = useState([]);
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('all');
-  const [showModal, setShowModal] = useState(false);
-  const [showCredModal, setShowCredModal] = useState(false);
-  const [selectedEmp, setSelectedEmp] = useState(null);
+  const [employees, setEmployees] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
-  const [notification, setNotification] = useState({ type: '', text: '' });
-  const [saving, setSaving] = useState(false);
-  const [showPass, setShowPass] = useState(false);
+  // Search & Filter State
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedDept, setSelectedDept] = useState('All');
+  const [selectedStatus, setSelectedStatus] = useState('All');
 
-  // Form State for Add / Edit
-  const [form, setForm] = useState({
+  // Modal State
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingEmployee, setEditingEmployee] = useState(null);
+  const [modalLoading, setModalLoading] = useState(false);
+  const [modalError, setModalError] = useState(null);
+
+  // Delete Confirmation Modal
+  const [deleteConfirmId, setDeleteConfirmId] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  // Form State
+  const [formData, setFormData] = useState({
     fullName: '',
-    designation: '',
-    department: '',
-    contactNumber: '',
     email: '',
-    joiningDate: new Date().toISOString().slice(0, 10),
-    // Login account details
-    createLogin: true,
-    username: '',
-    password: '',
+    phone: '',
+    department: '',
+    designation: '',
+    joiningDate: new Date().toISOString().split('T')[0],
+    status: 'Active'
   });
 
-  // Credentials State for Existing Employee
-  const [credForm, setCredForm] = useState({ username: '', password: '' });
-
-  const load = async () => {
-    try {
-      const { data } = await api.get(`/employees?search=${encodeURIComponent(search)}&status=${status}`);
-      setList(data);
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
   useEffect(() => {
-    load();
-  }, [status]);
+    fetchEmployees();
+  }, []);
 
-  const notify = (text, type = 'success') => {
-    setNotification({ text, type });
-    setTimeout(() => setNotification({ text: '', type: '' }), 4000);
-  };
-
-  const handleOpenAdd = () => {
-    setSelectedEmp(null);
-    setForm({
-      fullName: '',
-      designation: '',
-      department: '',
-      contactNumber: '',
-      email: '',
-      joiningDate: new Date().toISOString().slice(0, 10),
-      createLogin: true,
-      username: '',
-      password: '',
-    });
-    setShowModal(true);
-  };
-
-  // Auto-generate suggested username when typing name
-  const handleNameChange = (name) => {
-    const suggested = name.toLowerCase().replace(/\s+/g, '.').replace(/[^a-z0-9.]/g, '');
-    setForm((prev) => ({
-      ...prev,
-      fullName: name,
-      username: prev.username || suggested,
-    }));
-  };
-
-  // Save Employee
-  const saveEmployee = async (e) => {
-    e.preventDefault();
-    setSaving(true);
+  const fetchEmployees = async () => {
     try {
-      if (selectedEmp) {
-        await api.put(`/employees/${selectedEmp._id}`, form);
-        notify(`Updated employee ${form.fullName}`);
-      } else {
-        const { data } = await api.post('/employees', form);
-        notify(
-          `Registered ${data.employee.fullName}! ${
-            data.userAccount ? `Login ready: ${data.userAccount.username}` : ''
-          }`
-        );
+      setLoading(true);
+      setError(null);
+      const res = await api.get('/employees');
+      if (res.data && res.data.success) {
+        setEmployees(res.data.data || []);
+      } else if (Array.isArray(res.data)) {
+        setEmployees(res.data);
       }
-      setShowModal(false);
-      load();
     } catch (err) {
-      notify(err.response?.data?.message || 'Error saving employee', 'error');
+      console.error('Failed to fetch employees:', err);
+      setError(err.response?.data?.message || 'Failed to load employee directory.');
     } finally {
-      setSaving(false);
+      setLoading(false);
     }
   };
 
-  // Quick Set Password for existing employee
-  const saveCredentials = async (e) => {
+  // Department list for filter dropdown
+  const departments = useMemo(() => {
+    const set = new Set();
+    employees.forEach(emp => {
+      if (emp.department) set.add(emp.department);
+    });
+    return ['All', ...Array.from(set)];
+  }, [employees]);
+
+  // Filtered employee list
+  const filteredEmployees = useMemo(() => {
+    return employees.filter(emp => {
+      const empName = (emp.fullName || emp.name || '').toLowerCase();
+      const email = (emp.email || '').toLowerCase();
+      const empId = (emp.employeeId || emp._id || '').toLowerCase();
+      const term = searchTerm.toLowerCase();
+
+      const matchesSearch = empName.includes(term) || email.includes(term) || empId.includes(term);
+      const matchesDept = selectedDept === 'All' || emp.department === selectedDept;
+      
+      const empStatus = emp.status || (emp.isActive !== false ? 'Active' : 'Inactive');
+      const matchesStatus = selectedStatus === 'All' || empStatus === selectedStatus;
+
+      return matchesSearch && matchesDept && matchesStatus;
+    });
+  }, [employees, searchTerm, selectedDept, selectedStatus]);
+
+  // KPI Metrics calculation
+  const totalEmployees = employees.length;
+  const activeEmployees = employees.filter(e => (e.status || (e.isActive !== false ? 'Active' : 'Inactive')) === 'Active').length;
+  const departmentCount = departments.length > 1 ? departments.length - 1 : 0;
+  const newJoineesThisMonth = employees.filter(e => {
+    const jDate = e.joiningDate || e.joinDate || e.createdAt;
+    if (!jDate) return false;
+    const joinDate = new Date(jDate);
+    const now = new Date();
+    return joinDate.getMonth() === now.getMonth() && joinDate.getFullYear() === now.getFullYear();
+  }).length;
+
+  const handleOpenModal = (employee = null) => {
+    setModalError(null);
+    if (employee) {
+      setEditingEmployee(employee);
+      const empName = employee.fullName || employee.name || '';
+      setFormData({
+        fullName: empName,
+        email: employee.email || '',
+        phone: employee.phone || employee.phoneNumber || '',
+        department: employee.department || '',
+        designation: employee.designation || '',
+        joiningDate: (employee.joiningDate || employee.joinDate)
+          ? new Date(employee.joiningDate || employee.joinDate).toISOString().split('T')[0] 
+          : new Date().toISOString().split('T')[0],
+        status: employee.status || (employee.isActive !== false ? 'Active' : 'Inactive')
+      });
+    } else {
+      setEditingEmployee(null);
+      setFormData({
+        fullName: '',
+        email: '',
+        phone: '',
+        department: '',
+        designation: '',
+        joiningDate: new Date().toISOString().split('T')[0],
+        status: 'Active'
+      });
+    }
+    setIsModalOpen(true);
+  };
+
+  const handleCloseModal = () => {
+    setIsModalOpen(false);
+    setEditingEmployee(null);
+    setModalError(null);
+  };
+
+  const handleInputChange = (e) => {
+    const { name, value } = e.target;
+    setFormData(prev => ({ ...prev, [name]: value }));
+  };
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    setSaving(true);
+    setModalLoading(true);
+    setModalError(null);
+
+    // Payload containing both naming conventions to guarantee backend compatibility
+    const payload = {
+      fullName: formData.fullName.trim(),
+      name: formData.fullName.trim(),
+      email: formData.email.trim(),
+      phone: formData.phone.trim(),
+      phoneNumber: formData.phone.trim(),
+      department: formData.department.trim(),
+      designation: formData.designation.trim(),
+      joiningDate: formData.joiningDate,
+      joinDate: formData.joiningDate,
+      status: formData.status,
+      isActive: formData.status === 'Active'
+    };
+
     try {
-      await api.post(`/employees/${selectedEmp._id}/credentials`, credForm);
-      notify(`Login credentials saved for ${selectedEmp.fullName}!`);
-      setShowCredModal(false);
-      load();
+      if (editingEmployee) {
+        await api.put(`/employees/${editingEmployee._id}`, payload);
+      } else {
+        await api.post('/employees', payload);
+      }
+      fetchEmployees();
+      handleCloseModal();
     } catch (err) {
-      notify(err.response?.data?.message || 'Error updating credentials', 'error');
+      setModalError(err.response?.data?.message || err.response?.data?.error || 'Failed to save employee profile.');
     } finally {
-      setSaving(false);
+      setModalLoading(false);
     }
   };
 
-  const toggleStatus = async (r) => {
-    await api.patch(`/employees/${r._id}/status`, { isActive: !r.isActive });
-    notify(`${r.fullName} status updated`);
-    load();
+  const handleDeleteEmployee = async () => {
+    if (!deleteConfirmId) return;
+    setIsDeleting(true);
+    try {
+      await api.delete(`/employees/${deleteConfirmId}`);
+      fetchEmployees();
+      setDeleteConfirmId(null);
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to delete employee.');
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  // Helper for generating avatar initials and soft colors
+  const getAvatarInfo = (name = '') => {
+    const cleanName = name.trim();
+    if (!cleanName) return { initials: 'CX', colorClass: 'bg-slate-100 text-slate-700' };
+    const parts = cleanName.split(' ');
+    const initials = parts.length > 1 
+      ? (parts[0][0] + parts[1][0]).toUpperCase() 
+      : cleanName.slice(0, 2).toUpperCase();
+
+    const colorPalettes = [
+      'bg-blue-50 text-blue-700 border-blue-200/60',
+      'bg-emerald-50 text-emerald-700 border-emerald-200/60',
+      'bg-violet-50 text-violet-700 border-violet-200/60',
+      'bg-amber-50 text-amber-700 border-amber-200/60',
+      'bg-rose-50 text-rose-700 border-rose-200/60'
+    ];
+    const index = cleanName.charCodeAt(0) % colorPalettes.length;
+    return { initials, colorClass: colorPalettes[index] };
   };
 
   return (
-    <div className="space-y-5">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-200">
-        <div>
-          <h2 className="text-2xl font-bold text-slate-800 tracking-tight flex items-center gap-2">
-            <Users className="text-blue-600" size={24} />
-            Employee Management
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Add staff and create their mobile phone login in a single step
-          </p>
+    <div className="w-full space-y-8 pb-12 font-sans antialiased text-slate-800">
+
+      {/* KPI Stat Cards (Matching SIRA Dashboard Metric Cards) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        
+        {/* Total Staff */}
+        <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm hover:shadow-md transition-all">
+          <div className="flex items-center justify-between mb-4">
+            <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+              Total Staff
+            </span>
+            <div className="w-10 h-10 rounded-2xl bg-blue-50 flex items-center justify-center text-blue-600">
+              <Users className="w-5 h-5" />
+            </div>
+          </div>
+          <div className="flex items-baseline space-x-2">
+            <span className="text-3xl font-extrabold text-[#081a30]">
+              {loading ? '—' : totalEmployees}
+            </span>
+            <span className="text-xs font-semibold text-slate-400">members</span>
+          </div>
         </div>
-        <button onClick={handleOpenAdd} className="btn-primary shadow-sm hover:shadow-md">
-          <Plus size={18} /> Add New Employee
-        </button>
+
+        {/* Active Members */}
+        <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm hover:shadow-md transition-all">
+          <div className="flex items-center justify-between mb-4">
+            <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+              Active Members
+            </span>
+            <div className="w-10 h-10 rounded-2xl bg-emerald-50 flex items-center justify-center text-emerald-600">
+              <UserCheck className="w-5 h-5" />
+            </div>
+          </div>
+          <div className="flex items-baseline space-x-2">
+            <span className="text-3xl font-extrabold text-emerald-700">
+              {loading ? '—' : activeEmployees}
+            </span>
+            <span className="text-xs font-semibold text-emerald-600">on roster</span>
+          </div>
+        </div>
+
+        {/* Departments */}
+        <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm hover:shadow-md transition-all">
+          <div className="flex items-center justify-between mb-4">
+            <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+              Departments
+            </span>
+            <div className="w-10 h-10 rounded-2xl bg-violet-50 flex items-center justify-center text-violet-600">
+              <Building2 className="w-5 h-5" />
+            </div>
+          </div>
+          <div className="flex items-baseline space-x-2">
+            <span className="text-3xl font-extrabold text-[#081a30]">
+              {loading ? '—' : departmentCount}
+            </span>
+            <span className="text-xs font-semibold text-slate-400">active teams</span>
+          </div>
+        </div>
+
+        {/* New Joinees This Month */}
+        <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm hover:shadow-md transition-all">
+          <div className="flex items-center justify-between mb-4">
+            <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+              Joined This Month
+            </span>
+            <div className="w-10 h-10 rounded-2xl bg-amber-50 flex items-center justify-center text-amber-600">
+              <UserPlus className="w-5 h-5" />
+            </div>
+          </div>
+          <div className="flex items-baseline space-x-2">
+            <span className="text-3xl font-extrabold text-[#081a30]">
+              {loading ? '—' : newJoineesThisMonth}
+            </span>
+            <span className="text-xs font-semibold text-slate-400">new additions</span>
+          </div>
+        </div>
+
       </div>
 
-      {/* Notifications */}
-      {notification.text && (
-        <div
-          className={`flex items-center gap-2 p-3 text-xs sm:text-sm rounded-xl border animate-fade-in ${
-            notification.type === 'error'
-              ? 'bg-rose-50 border-rose-200 text-rose-700'
-              : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-          }`}
-        >
-          {notification.type === 'error' ? <AlertCircle size={17} /> : <CheckCircle2 size={17} />}
-          <span>{notification.text}</span>
-        </div>
-      )}
-
-      {/* Search & Filter */}
-      <div className="card p-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 flex-1 max-w-md">
-          <div className="relative w-full">
-            <Search size={16} className="absolute left-3 top-2.5 text-slate-400" />
+      {/* Main Staff Directory Card */}
+      <div className="bg-white rounded-3xl border border-slate-100 p-6 sm:p-8 shadow-sm space-y-6">
+        
+        {/* Controls Bar: Search, Filters & Action Button */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          
+          {/* Left: Search Bar */}
+          <div className="relative flex-1 max-w-md">
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <input
-              placeholder="Search employee name or ID..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && load()}
-              className="input !pl-9 text-xs"
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search by name, email, or ID..."
+              className="w-full pl-11 pr-4 py-3 bg-slate-50 border border-slate-200/80 rounded-2xl text-slate-800 text-sm font-medium placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0c2443]/10 focus:border-[#0c2443] transition-all"
             />
           </div>
-          <button onClick={load} className="btn-secondary !py-2 text-xs">
-            Search
-          </button>
+
+          {/* Right: Department Filter, Status Filter & Add Button */}
+          <div className="flex flex-wrap items-center gap-3">
+            
+            {/* Department Dropdown */}
+            <div className="relative">
+              <select
+                value={selectedDept}
+                onChange={(e) => setSelectedDept(e.target.value)}
+                className="appearance-none px-4 py-3 pr-10 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#0c2443]/10 focus:border-[#0c2443] transition-all cursor-pointer shadow-xs"
+              >
+                {departments.map((dept) => (
+                  <option key={dept} value={dept}>
+                    {dept === 'All' ? 'All Departments' : dept}
+                  </option>
+                ))}
+              </select>
+              <Filter className="absolute right-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+            </div>
+
+            {/* Status Dropdown */}
+            <div className="relative">
+              <select
+                value={selectedStatus}
+                onChange={(e) => setSelectedStatus(e.target.value)}
+                className="appearance-none px-4 py-3 pr-10 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#0c2443]/10 focus:border-[#0c2443] transition-all cursor-pointer shadow-xs"
+              >
+                <option value="All">All Statuses</option>
+                <option value="Active">Active</option>
+                <option value="Inactive">Inactive</option>
+              </select>
+              <ShieldCheck className="absolute right-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+            </div>
+
+            {/* Add Employee Button (SIRA Navy) */}
+            <button
+              onClick={() => handleOpenModal()}
+              className="inline-flex items-center space-x-2 px-5 py-3 bg-[#0c2443] hover:bg-[#081a30] text-white text-xs font-bold rounded-xl transition-all shadow-sm active:scale-95"
+            >
+              <UserPlus className="w-4 h-4 text-emerald-400" />
+              <span>Add Employee</span>
+            </button>
+
+          </div>
+
         </div>
 
-        <select
-          value={status}
-          onChange={(e) => setStatus(e.target.value)}
-          className="input !w-auto text-xs"
-        >
-          <option value="all">All Employees</option>
-          <option value="active">Active Only</option>
-          <option value="inactive">Inactive Only</option>
-        </select>
-      </div>
-
-      {/* Employees Table */}
-      <div className="card overflow-x-auto border border-slate-100 shadow-sm">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-slate-50 text-slate-500 uppercase text-[11px] font-semibold border-b border-slate-100">
-            <tr>
-              <th className="py-3 px-4">Employee</th>
-              <th className="py-3 px-4">Designation</th>
-              <th className="py-3 px-4">Phone Login Account</th>
-              <th className="py-3 px-4">Status</th>
-              <th className="py-3 px-4 text-center">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100 text-slate-700">
-            {list.map((r) => (
-              <tr key={r._id} className="hover:bg-slate-50/70">
-                <td className="py-3 px-4">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 font-bold text-xs flex items-center justify-center">
-                      {r.fullName.slice(0, 2).toUpperCase()}
-                    </div>
-                    <div>
-                      <p className="font-semibold text-slate-900 leading-tight">{r.fullName}</p>
-                      <span className="text-[11px] font-mono text-slate-400">{r.employeeId}</span>
-                    </div>
-                  </div>
-                </td>
-                <td className="py-3 px-4 text-xs font-medium text-slate-600">
-                  {r.designation} <span className="text-slate-400 font-normal">({r.department || 'General'})</span>
-                </td>
-                {/* Phone Login Credential Status */}
-                <td className="py-3 px-4 text-xs">
-                  {r.loginAccount ? (
-                    <div className="flex items-center gap-1.5 text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg w-fit">
-                      <Smartphone size={13} />
-                      <span>
-                        Username: <strong>{r.loginAccount.username}</strong>
-                      </span>
-                    </div>
-                  ) : (
-                    <button
-                      onClick={() => {
-                        setSelectedEmp(r);
-                        setCredForm({
-                          username: r.fullName.toLowerCase().replace(/\s+/g, '.'),
-                          password: '',
-                        });
-                        setShowCredModal(true);
-                      }}
-                      className="text-blue-600 hover:text-blue-800 text-xs font-semibold flex items-center gap-1 hover:underline"
-                    >
-                      <KeyRound size={13} /> Create Phone Login
-                    </button>
-                  )}
-                </td>
-                <td className="py-3 px-4">
-                  <span
-                    className={`text-xs px-2.5 py-0.5 rounded-full font-semibold ${
-                      r.isActive ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'
-                    }`}
-                  >
-                    {r.isActive ? 'Active' : 'Inactive'}
-                  </span>
-                </td>
-                <td className="py-3 px-4 text-center">
-                  <div className="flex items-center justify-center gap-1.5">
-                    {/* Reset Password Button */}
-                    <button
-                      title="Set / Reset Phone Password"
-                      onClick={() => {
-                        setSelectedEmp(r);
-                        setCredForm({
-                          username: r.loginAccount?.username || r.fullName.toLowerCase().replace(/\s+/g, '.'),
-                          password: '',
-                        });
-                        setShowCredModal(true);
-                      }}
-                      className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-blue-600 hover:bg-blue-50"
-                    >
-                      <KeyRound size={14} />
-                    </button>
-                    {/* Edit Profile */}
-                    <button
-                      title="Edit Profile"
-                      onClick={() => {
-                        setSelectedEmp(r);
-                        setForm({
-                          fullName: r.fullName,
-                          designation: r.designation,
-                          department: r.department || '',
-                          contactNumber: r.contactNumber || '',
-                          email: r.email || '',
-                          joiningDate: r.joiningDate?.slice(0, 10) || '',
-                          createLogin: false,
-                          username: '',
-                          password: '',
-                        });
-                        setShowModal(true);
-                      }}
-                      className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-blue-600 hover:bg-blue-50"
-                    >
-                      <Pencil size={14} />
-                    </button>
-                    {/* Toggle Active */}
-                    <button
-                      title="Toggle Active Status"
-                      onClick={() => toggleStatus(r)}
-                      className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-rose-600 hover:bg-rose-50"
-                    >
-                      <Power size={14} />
-                    </button>
-                  </div>
-                </td>
+        {/* Directory Data Table */}
+        <div className="overflow-x-auto rounded-2xl border border-slate-100">
+          <table className="w-full text-left text-sm text-slate-700">
+            <thead className="bg-slate-50/75 border-b border-slate-100 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+              <tr>
+                <th className="py-4 px-5">Employee</th>
+                <th className="py-4 px-5">Department</th>
+                <th className="py-4 px-5">Designation</th>
+                <th className="py-4 px-5">Contact</th>
+                <th className="py-4 px-5">Joining Date</th>
+                <th className="py-4 px-5">Status</th>
+                <th className="py-4 px-5 text-right">Actions</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-slate-100 font-medium">
+              {loading ? (
+                <tr>
+                  <td colSpan={7} className="py-12 text-center text-slate-400 font-medium">
+                    <div className="inline-block animate-spin rounded-full h-6 w-6 border-2 border-slate-300 border-t-[#0c2443] mb-2" />
+                    <p className="text-xs">Loading employee records...</p>
+                  </td>
+                </tr>
+              ) : filteredEmployees.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-12 text-center text-slate-400 font-medium">
+                    <Users className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+                    <p className="text-sm font-semibold text-slate-600">No employees found</p>
+                    <p className="text-xs text-slate-400 mt-1">Try adjusting your search criteria or add a new member.</p>
+                  </td>
+                </tr>
+              ) : (
+                filteredEmployees.map((emp) => {
+                  const empName = emp.fullName || emp.name || 'Staff Member';
+                  const { initials, colorClass } = getAvatarInfo(empName);
+                  const isActive = (emp.status || (emp.isActive !== false ? 'Active' : 'Inactive')) === 'Active';
+
+                  return (
+                    <tr key={emp._id} className="hover:bg-slate-50/60 transition-colors">
+                      {/* Name & ID */}
+                      <td className="py-4 px-5">
+                        <div className="flex items-center space-x-3.5">
+                          <div className={`w-10 h-10 rounded-2xl border flex items-center justify-center font-bold text-xs flex-shrink-0 ${colorClass}`}>
+                            {initials}
+                          </div>
+                          <div>
+                            <div className="font-bold text-slate-900 tracking-tight">
+                              {empName}
+                            </div>
+                            <div className="text-xs text-slate-400 font-mono">
+                              {emp.employeeId || emp._id.slice(-6).toUpperCase()}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+
+                      {/* Department */}
+                      <td className="py-4 px-5">
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200/60">
+                          {emp.department || 'General'}
+                        </span>
+                      </td>
+
+                      {/* Designation */}
+                      <td className="py-4 px-5 text-xs text-slate-600 font-semibold">
+                        {emp.designation || 'Staff Member'}
+                      </td>
+
+                      {/* Contact Info */}
+                      <td className="py-4 px-5">
+                        <div className="space-y-1 text-xs">
+                          <div className="flex items-center space-x-1.5 text-slate-600">
+                            <Mail className="w-3.5 h-3.5 text-slate-400" />
+                            <span className="truncate max-w-[160px]">{emp.email || '—'}</span>
+                          </div>
+                          {(emp.phone || emp.phoneNumber) && (
+                            <div className="flex items-center space-x-1.5 text-slate-400 text-[11px]">
+                              <Phone className="w-3 h-3" />
+                              <span>{emp.phone || emp.phoneNumber}</span>
+                            </div>
+                          )}
+                        </div>
+                      </td>
+
+                      {/* Joining Date */}
+                      <td className="py-4 px-5 text-xs text-slate-500">
+                        {(emp.joiningDate || emp.joinDate)
+                          ? new Date(emp.joiningDate || emp.joinDate).toLocaleDateString('en-US', {
+                              month: 'short',
+                              day: 'numeric',
+                              year: 'numeric'
+                            })
+                          : '—'}
+                      </td>
+
+                      {/* Status */}
+                      <td className="py-4 px-5">
+                        {isActive ? (
+                          <span className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                            <span>Active</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                            <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+                            <span>Inactive</span>
+                          </span>
+                        )}
+                      </td>
+
+                      {/* Actions */}
+                      <td className="py-4 px-5 text-right">
+                        <div className="flex items-center justify-end space-x-1.5">
+                          <button
+                            onClick={() => handleOpenModal(emp)}
+                            title="Edit Employee"
+                            className="p-2 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-all shadow-xs"
+                          >
+                            <Edit2 className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => setDeleteConfirmId(emp._id)}
+                            title="Delete Employee"
+                            className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all shadow-xs"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Footer Summary */}
+        <div className="pt-2 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-2 font-medium">
+          <div>
+            Showing <span className="font-bold text-slate-700">{filteredEmployees.length}</span> of{' '}
+            <span className="font-bold text-slate-700">{totalEmployees}</span> employee profiles
+          </div>
+          <div className="flex items-center space-x-1">
+            <span>CyberX Soft Employee Directory</span>
+          </div>
+        </div>
+
       </div>
 
-      {/* ======================================================== */}
-      {/* 1-STEP ADD / EDIT EMPLOYEE MODAL */}
-      {/* ======================================================== */}
-      {showModal && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden border border-slate-100">
+      {/* Add / Edit Employee Modal */}
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="w-full max-w-xl bg-white rounded-3xl border border-slate-100 shadow-2xl p-6 sm:p-8 space-y-6 animate-in zoom-in-95 duration-150">
+            
             {/* Modal Header */}
-            <div className="px-6 py-4 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
-              <div>
-                <h3 className="font-bold text-slate-800 text-base">
-                  {selectedEmp ? `Edit ${selectedEmp.fullName}` : 'Add New Employee & Create Login'}
-                </h3>
-                <p className="text-xs text-slate-400">Fill details and set their phone login credentials</p>
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+              <div className="flex items-center space-x-3">
+                <div className="w-10 h-10 rounded-2xl bg-blue-50 flex items-center justify-center text-blue-600">
+                  {editingEmployee ? <Edit2 className="w-5 h-5" /> : <UserPlus className="w-5 h-5" />}
+                </div>
+                <div>
+                  <h3 className="text-base sm:text-lg font-bold text-[#081a30]">
+                    {editingEmployee ? 'Edit Employee Profile' : 'Add New Employee'}
+                  </h3>
+                  <p className="text-xs text-slate-400 font-medium">
+                    {editingEmployee ? 'Update staff member information and status.' : 'Register a new team member to your office directory.'}
+                  </p>
+                </div>
               </div>
-              <button onClick={() => setShowModal(false)} className="p-1 text-slate-400 hover:text-slate-600">
-                <X size={18} />
+              <button
+                onClick={handleCloseModal}
+                className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors"
+              >
+                <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={saveEmployee} className="p-6 space-y-4 max-h-[85vh] overflow-y-auto">
-              {/* Employee Details */}
-              <div>
-                <label className="text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1.5">
-                  <User size={13} className="text-slate-400" /> Full Name*
-                </label>
-                <input
-                  required
-                  placeholder="e.g. Ali Khan"
-                  className="input !text-sm"
-                  value={form.fullName}
-                  onChange={(e) => handleNameChange(e.target.value)}
-                />
+            {modalError && (
+              <div className="p-3.5 bg-rose-50 border border-rose-200/80 rounded-2xl text-rose-800 text-xs font-semibold flex items-center space-x-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0" />
+                <span>{modalError}</span>
               </div>
+            )}
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1.5">
-                    <Briefcase size={13} className="text-slate-400" /> Designation*
+            {/* Modal Form */}
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                
+                {/* Full Name */}
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Full Name *
                   </label>
                   <input
+                    type="text"
+                    name="fullName"
+                    value={formData.fullName}
+                    onChange={handleInputChange}
+                    placeholder="e.g. Sarah Jenkins"
                     required
-                    placeholder="e.g. Developer"
-                    className="input !text-sm"
-                    value={form.designation}
-                    onChange={(e) => setForm({ ...form, designation: e.target.value })}
+                    className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-slate-800 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#0c2443]/10 focus:border-[#0c2443] transition-all shadow-xs"
                   />
                 </div>
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1.5">
-                    <Building2 size={13} className="text-slate-400" /> Department
-                  </label>
-                  <input
-                    placeholder="e.g. Tech"
-                    className="input !text-sm"
-                    value={form.department}
-                    onChange={(e) => setForm({ ...form, department: e.target.value })}
-                  />
-                </div>
-              </div>
 
-              <div className="grid grid-cols-2 gap-3">
+                {/* Email Address */}
                 <div>
-                  <label className="text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1.5">
-                    <Phone size={13} className="text-slate-400" /> Phone Number
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Email Address *
                   </label>
                   <input
-                    placeholder="0300-1234567"
-                    className="input !text-sm"
-                    value={form.contactNumber}
-                    onChange={(e) => setForm({ ...form, contactNumber: e.target.value })}
+                    type="email"
+                    name="email"
+                    value={formData.email}
+                    onChange={handleInputChange}
+                    placeholder="sarah@cyberxsoft.com"
+                    required
+                    className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-slate-800 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#0c2443]/10 focus:border-[#0c2443] transition-all shadow-xs"
                   />
                 </div>
+
+                {/* Phone Number */}
                 <div>
-                  <label className="text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1.5">
-                    <Calendar size={13} className="text-slate-400" /> Date of Joining
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Phone Number
+                  </label>
+                  <input
+                    type="tel"
+                    name="phone"
+                    value={formData.phone}
+                    onChange={handleInputChange}
+                    placeholder="+92 300 1234567"
+                    className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-slate-800 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#0c2443]/10 focus:border-[#0c2443] transition-all shadow-xs"
+                  />
+                </div>
+
+                {/* Department */}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Department *
+                  </label>
+                  <input
+                    type="text"
+                    name="department"
+                    value={formData.department}
+                    onChange={handleInputChange}
+                    placeholder="e.g. Engineering, Design, HR"
+                    required
+                    className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-slate-800 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#0c2443]/10 focus:border-[#0c2443] transition-all shadow-xs"
+                  />
+                </div>
+
+                {/* Designation */}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Designation *
+                  </label>
+                  <input
+                    type="text"
+                    name="designation"
+                    value={formData.designation}
+                    onChange={handleInputChange}
+                    placeholder="e.g. Senior Frontend Dev"
+                    required
+                    className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-slate-800 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#0c2443]/10 focus:border-[#0c2443] transition-all shadow-xs"
+                  />
+                </div>
+
+                {/* Joining Date */}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Joining Date
                   </label>
                   <input
                     type="date"
-                    className="input !text-sm"
-                    value={form.joiningDate}
-                    onChange={(e) => setForm({ ...form, joiningDate: e.target.value })}
+                    name="joiningDate"
+                    value={formData.joiningDate}
+                    onChange={handleInputChange}
+                    className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-slate-800 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#0c2443]/10 focus:border-[#0c2443] transition-all shadow-xs"
                   />
                 </div>
+
+                {/* Status Selection */}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Status
+                  </label>
+                  <select
+                    name="status"
+                    value={formData.status}
+                    onChange={handleInputChange}
+                    className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-slate-800 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#0c2443]/10 focus:border-[#0c2443] transition-all shadow-xs"
+                  >
+                    <option value="Active">Active</option>
+                    <option value="Inactive">Inactive</option>
+                  </select>
+                </div>
+
               </div>
 
-              {/* ---------------------------------------------------- */}
-              {/* PHONE LOGIN CREDENTIALS SECTION (1-STEP CREATION) */}
-              {/* ---------------------------------------------------- */}
-              {!selectedEmp && (
-                <div className="p-4 bg-blue-50/60 border border-blue-200/80 rounded-xl space-y-3">
-                  <div className="flex items-center gap-2">
-                    <Smartphone size={17} className="text-blue-600" />
-                    <span className="text-xs font-bold text-blue-900">
-                      Create Mobile Phone Login Credentials
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-blue-700/80">
-                    Give this username and password to the employee so they can mark attendance on their phone.
-                  </p>
-
-                  <div className="grid grid-cols-2 gap-3 pt-1">
-                    <div>
-                      <label className="text-[11px] font-bold text-blue-950 block mb-1">
-                        Login Username*
-                      </label>
-                      <input
-                        required={form.createLogin}
-                        placeholder="e.g. ali.khan"
-                        className="input !bg-white font-mono !text-xs"
-                        value={form.username}
-                        onChange={(e) => setForm({ ...form, username: e.target.value })}
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-blue-950 block mb-1">
-                        Initial Password*
-                      </label>
-                      <input
-                        required={form.createLogin}
-                        type="text"
-                        placeholder="e.g. 123456"
-                        className="input !bg-white font-mono !text-xs font-semibold text-slate-800"
-                        value={form.password}
-                        onChange={(e) => setForm({ ...form, password: e.target.value })}
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-
               {/* Modal Actions */}
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <div className="pt-4 border-t border-slate-100 flex items-center justify-end space-x-3">
                 <button
                   type="button"
-                  onClick={() => setShowModal(false)}
-                  className="btn-secondary !py-2 text-xs"
+                  onClick={handleCloseModal}
+                  className="px-5 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors"
                 >
                   Cancel
                 </button>
-                <button type="submit" disabled={saving} className="btn-primary !py-2 text-xs">
-                  {saving ? 'Saving...' : selectedEmp ? 'Update Details' : 'Save Employee & Login'}
+                <button
+                  type="submit"
+                  disabled={modalLoading}
+                  className="inline-flex items-center space-x-2 px-6 py-3 bg-[#0c2443] hover:bg-[#081a30] text-white text-xs font-bold rounded-xl transition-all shadow-sm disabled:opacity-50 active:scale-95"
+                >
+                  {modalLoading ? (
+                    <span>Saving...</span>
+                  ) : (
+                    <>
+                      <UserCheck className="w-4 h-4 text-emerald-400" />
+                      <span>{editingEmployee ? 'Update Profile' : 'Save Employee'}</span>
+                    </>
+                  )}
                 </button>
               </div>
             </form>
+
           </div>
         </div>
       )}
 
-      {/* ======================================================== */}
-      {/* QUICK RESET / SET PASSWORD MODAL FOR EXISTING EMPLOYEE */}
-      {/* ======================================================== */}
-      {showCredModal && selectedEmp && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <form
-            onSubmit={saveCredentials}
-            className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 space-y-4 border border-slate-100"
-          >
-            <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-              <div className="p-2 rounded-lg bg-blue-50 text-blue-600">
-                <KeyRound size={18} />
-              </div>
-              <div>
-                <h3 className="font-bold text-slate-800 text-sm">Phone Login Credentials</h3>
-                <p className="text-xs text-slate-400">For {selectedEmp.fullName}</p>
-              </div>
+      {/* Delete Confirmation Modal */}
+      {deleteConfirmId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="w-full max-w-sm bg-white rounded-3xl border border-slate-100 shadow-2xl p-6 space-y-4 animate-in zoom-in-95 duration-150">
+            <div className="w-12 h-12 rounded-2xl bg-rose-50 flex items-center justify-center text-rose-600 mx-auto">
+              <Trash2 className="w-6 h-6" />
             </div>
-
-            <div>
-              <label className="text-xs font-semibold text-slate-700 mb-1 block">Username*</label>
-              <input
-                required
-                className="input font-mono !text-xs"
-                value={credForm.username}
-                onChange={(e) => setCredForm({ ...credForm, username: e.target.value })}
-              />
+            <div className="text-center space-y-1">
+              <h4 className="text-base font-bold text-slate-900">Delete Employee?</h4>
+              <p className="text-xs text-slate-500 font-medium">
+                Are you sure you want to remove this employee? This action will permanently remove their profile.
+              </p>
             </div>
-
-            <div>
-              <label className="text-xs font-semibold text-slate-700 mb-1 block">New Password*</label>
-              <div className="relative">
-                <input
-                  required
-                  type={showPass ? 'text' : 'password'}
-                  placeholder="Set password (e.g. 123456)"
-                  className="input pr-10 font-mono !text-xs"
-                  value={credForm.password}
-                  onChange={(e) => setCredForm({ ...credForm, password: e.target.value })}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPass(!showPass)}
-                  className="absolute right-3 top-2.5 text-slate-400"
-                >
-                  {showPass ? <EyeOff size={15} /> : <Eye size={15} />}
-                </button>
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <div className="pt-2 flex items-center space-x-3">
               <button
                 type="button"
-                onClick={() => setShowCredModal(false)}
-                className="btn-secondary !py-2 text-xs"
+                onClick={() => setDeleteConfirmId(null)}
+                className="w-1/2 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors"
               >
                 Cancel
               </button>
-              <button type="submit" disabled={saving} className="btn-primary !py-2 text-xs">
-                {saving ? 'Saving...' : 'Save Credentials'}
+              <button
+                type="button"
+                onClick={handleDeleteEmployee}
+                disabled={isDeleting}
+                className="w-1/2 py-3 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl transition-colors shadow-sm disabled:opacity-50"
+              >
+                {isDeleting ? 'Deleting...' : 'Yes, Delete'}
               </button>
             </div>
-          </form>
+          </div>
         </div>
       )}
+
     </div>
   );
 }

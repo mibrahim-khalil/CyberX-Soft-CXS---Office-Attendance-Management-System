@@ -1,56 +1,85 @@
-import { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect } from 'react';
 import api from '../api/axios.js';
 
-const C = createContext(null);
+const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(JSON.parse(localStorage.getItem('user') || 'null'));
+  const [user, setUser] = useState(() => {
+    try {
+      const savedUser = localStorage.getItem('user');
+      return savedUser ? JSON.parse(savedUser) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [token, setToken] = useState(() => localStorage.getItem('token') || null);
   const [loading, setLoading] = useState(true);
 
+  // Verify auth session on initial load
   useEffect(() => {
-    (async () => {
-      const t = localStorage.getItem('token');
-      if (t) {
-        try {
-          const { data } = await api.get('/auth/me');
-          setUser(data);
-          localStorage.setItem('user', JSON.stringify(data));
-        } catch {
-          localStorage.clear();
-          setUser(null);
-        }
+    let isMounted = true;
+
+    const checkAuth = async () => {
+      const storedToken = localStorage.getItem('token');
+      if (!storedToken) {
+        if (isMounted) setLoading(false);
+        return;
       }
-      setLoading(false);
-    })();
+
+      try {
+        const res = await api.get('/auth/me');
+        if (isMounted && res.data) {
+          const userData = res.data.user || res.data.data || res.data;
+          setUser(userData);
+          localStorage.setItem('user', JSON.stringify(userData));
+        }
+      } catch (err) {
+        console.warn('Session verification failed, using cached session:', err?.message);
+        // Fallback to cached localStorage user if backend endpoint is unavailable
+        const cachedUser = localStorage.getItem('user');
+        if (cachedUser && isMounted) {
+          try {
+            setUser(JSON.parse(cachedUser));
+          } catch {
+            setUser(null);
+          }
+        }
+      } finally {
+        if (isMounted) setLoading(false);
+      }
+    };
+
+    checkAuth();
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
-  const login = async (identifier, password) => {
-    const { data } = await api.post('/auth/login', { identifier, password });
-    localStorage.setItem('token', data.token);
-    localStorage.setItem('user', JSON.stringify(data.user));
-    setUser(data.user);
-    return data.user;
+  const login = (userData, authToken) => {
+    setUser(userData);
+    setToken(authToken);
+    if (userData) localStorage.setItem('user', JSON.stringify(userData));
+    if (authToken) localStorage.setItem('token', authToken);
   };
 
-  const logout = async () => {
-    try {
-      await api.post('/auth/logout');
-    } catch {}
-    localStorage.clear();
+  const logout = () => {
     setUser(null);
-  };
-
-  // Helper to sync updated username/name across the app
-  const updateUser = (updatedUser) => {
-    setUser(updatedUser);
-    localStorage.setItem('user', JSON.stringify(updatedUser));
+    setToken(null);
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
   };
 
   return (
-    <C.Provider value={{ user, loading, login, logout, updateUser }}>
+    <AuthContext.Provider value={{ user, token, loading, login, logout }}>
       {children}
-    </C.Provider>
+    </AuthContext.Provider>
   );
 };
 
-export const useAuth = () => useContext(C);
+export const useAuth = () => {
+  const context = useContext(AuthContext);
+  if (!context) {
+    throw new Error('useAuth must be used within an AuthProvider');
+  }
+  return context;
+};

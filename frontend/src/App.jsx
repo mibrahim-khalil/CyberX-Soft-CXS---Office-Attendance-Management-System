@@ -1,3 +1,4 @@
+import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
@@ -12,14 +13,22 @@ import Monitoring from './pages/MonitoringDashboard.jsx';
 import Users from './pages/UserManagement.jsx';
 import Settings from './pages/Settings.jsx';
 import EmployeePortal from './pages/EmployeePortal.jsx';
-import EmployeeCalendar from './pages/EmployeeCalendar.jsx'; // <--- New Import
+import EmployeeCalendar from './pages/EmployeeCalendar.jsx';
 
 function Root() {
   const { user, loading } = useAuth();
-  if (loading) return <div className="p-10 text-center text-slate-500">Loading...</div>;
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#f8fafc] flex flex-col items-center justify-center p-4">
+        <div className="w-10 h-10 border-4 border-[#0c2443] border-t-transparent rounded-full animate-spin mb-3"></div>
+        <p className="text-slate-500 text-xs font-semibold">Loading portal...</p>
+      </div>
+    );
+  }
   if (!user) return <Navigate to="/login" replace />;
-  if (user.role === 'admin') return <Navigate to="/" replace />;
-  if (user.role === 'employee') return <Navigate to="/portal" replace />;
+  const role = String(user.role || '').toLowerCase();
+  if (role === 'admin') return <Navigate to="/" replace />;
+  if (role === 'employee') return <Navigate to="/portal" replace />;
   return <Navigate to="/monitoring" replace />;
 }
 
@@ -80,7 +89,7 @@ export default function App() {
           <Route
             path="/reports"
             element={
-              <ProtectedRoute roles={['admin', 'incharge']}>
+              <ProtectedRoute roles={['admin', 'incharge', 'manager']}>
                 <Wrap>
                   <Reports />
                 </Wrap>
@@ -88,11 +97,11 @@ export default function App() {
             }
           />
 
-          {/* Office In-charge */}
+          {/* Office Monitoring */}
           <Route
             path="/monitoring"
             element={
-              <ProtectedRoute roles={['incharge', 'admin']}>
+              <ProtectedRoute roles={['incharge', 'admin', 'manager']}>
                 <Wrap>
                   <Monitoring />
                 </Wrap>
@@ -104,7 +113,7 @@ export default function App() {
           <Route
             path="/portal"
             element={
-              <ProtectedRoute roles={['employee', 'admin']}>
+              <ProtectedRoute roles={['employee', 'admin', 'incharge']}>
                 <Wrap>
                   <EmployeePortal />
                 </Wrap>
@@ -112,7 +121,7 @@ export default function App() {
             }
           />
 
-          {/* New Employee Calendar View */}
+          {/* Employee Calendar View */}
           <Route
             path="/my-calendar"
             element={

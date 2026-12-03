@@ -11,6 +11,7 @@ import punchRoutes from './routes/punchRoutes.js';
 import reportRoutes from './routes/reportRoutes.js';
 import userRoutes from './routes/userRoutes.js';
 import settingRoutes from './routes/settingRoutes.js';
+import dashboardRoutes from './routes/dashboardRoutes.js';
 
 const app = express();
 
@@ -18,10 +19,12 @@ const app = express();
 app.set('trust proxy', true);
 
 // Middleware
-app.use(cors({
-  origin: process.env.CLIENT_URL || '*',
-  credentials: true
-}));
+app.use(
+  cors({
+    origin: process.env.CLIENT_URL || '*',
+    credentials: true
+  })
+);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -42,6 +45,8 @@ app.use('/api/punch', punchRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/settings', settingRoutes);
+app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/monitoring', dashboardRoutes);
 
 // Global error handler
 app.use((err, req, res, next) => {

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/AuthContext.jsx';
 import {
   LayoutDashboard,
   Users,
@@ -12,7 +12,6 @@ import {
   LogOut,
   ChevronDown,
   Clock,
-  Sparkles,
   Calendar,
   Menu,
   X
@@ -30,12 +29,11 @@ export default function Layout({ children }) {
     navigate('/login');
   };
 
-  // Dynamic Page Header Info
   const getHeaderInfo = () => {
     const path = location.pathname;
     switch (path) {
       case '/':
-        return { title: 'Dashboard', subtitle: 'Live attendance metrics and today\'s shift overview' };
+        return { title: 'Dashboard', subtitle: "Live attendance metrics and today's shift overview" };
       case '/employees':
         return { title: 'Staff Directory', subtitle: 'Manage office workforce and employee records' };
       case '/attendance':
@@ -59,57 +57,97 @@ export default function Layout({ children }) {
 
   const headerInfo = getHeaderInfo();
 
-  // Role-based Nav items
-  const adminNav = [
-    { label: 'Dashboard', path: '/', icon: LayoutDashboard },
-    { label: 'Staff Directory', path: '/employees', icon: Users },
-    { label: 'Daily Attendance', path: '/attendance', icon: CalendarCheck },
-    { label: 'Live Monitoring', path: '/monitoring', icon: Eye },
-    { label: 'Reports & Export', path: '/reports', icon: FileBarChart },
-    { label: 'User Logins', path: '/users', icon: UserCog },
-    { label: 'Settings', path: '/settings', icon: SettingsIcon },
+  const adminSections = [
+    {
+      section: 'OVERVIEW',
+      items: [{ label: 'Dashboard', path: '/', icon: LayoutDashboard }]
+    },
+    {
+      section: 'OPERATIONS',
+      items: [
+        { label: 'Daily Attendance', path: '/attendance', icon: CalendarCheck },
+        { label: 'Live Monitoring', path: '/monitoring', icon: Eye }
+      ]
+    },
+    {
+      section: 'WORKFORCE',
+      items: [{ label: 'Staff Directory', path: '/employees', icon: Users }]
+    },
+    {
+      section: 'ANALYTICS',
+      items: [{ label: 'Reports & Export', path: '/reports', icon: FileBarChart }]
+    },
+    {
+      section: 'SYSTEM',
+      items: [
+        { label: 'User Logins', path: '/users', icon: UserCog },
+        { label: 'Settings', path: '/settings', icon: SettingsIcon }
+      ]
+    }
   ];
 
-  const inchargeNav = [
-    { label: 'Live Monitoring', path: '/monitoring', icon: Eye },
-    { label: 'Reports & Export', path: '/reports', icon: FileBarChart },
-    { label: 'Settings', path: '/settings', icon: SettingsIcon },
+  const inchargeSections = [
+    {
+      section: 'OPERATIONS',
+      items: [{ label: 'Live Monitoring', path: '/monitoring', icon: Eye }]
+    },
+    {
+      section: 'ANALYTICS',
+      items: [{ label: 'Reports & Export', path: '/reports', icon: FileBarChart }]
+    },
+    {
+      section: 'SYSTEM',
+      items: [{ label: 'Settings', path: '/settings', icon: SettingsIcon }]
+    }
   ];
 
-  const employeeNav = [
-    { label: 'Punch Machine', path: '/portal', icon: Clock },
-    { label: 'My Calendar', path: '/my-calendar', icon: Calendar },
-    { label: 'Account Settings', path: '/settings', icon: SettingsIcon },
+  const employeeSections = [
+    {
+      section: 'MY WORKSPACE',
+      items: [
+        { label: 'Punch Machine', path: '/portal', icon: Clock },
+        { label: 'My Calendar', path: '/my-calendar', icon: Calendar }
+      ]
+    },
+    {
+      section: 'SYSTEM',
+      items: [{ label: 'Account Settings', path: '/settings', icon: SettingsIcon }]
+    }
   ];
 
-  let navItems = employeeNav;
-  if (user?.role === 'admin') navItems = adminNav;
-  else if (user?.role === 'incharge') navItems = inchargeNav;
+  const userRole = String(user?.role || '').toLowerCase();
+  let navSections = employeeSections;
+  if (userRole === 'admin') navSections = adminSections;
+  else if (userRole === 'incharge' || userRole === 'manager') navSections = inchargeSections;
 
   const NavLinksContent = () => (
-    <div className="space-y-1">
-      <div className="px-3 pb-2 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-        Navigation
-      </div>
-      {navItems.map((item) => {
-        const Icon = item.icon;
-        const isActive = location.pathname === item.path;
-        return (
-          <NavLink
-            key={item.path}
-            to={item.path}
-            onClick={() => setMobileMenuOpen(false)}
-            className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
-              isActive
-                ? 'bg-[#0f2d52] text-white border border-sky-400/25 shadow-xs'
-                : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
-            }`}
-          >
-            <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-sky-400' : 'text-slate-400'}`} />
-            <span>{item.label}</span>
-          </NavLink>
-        );
-      })}
+    <div className="space-y-5">
+      {navSections.map((group) => (
+        <div key={group.section} className="space-y-1">
+          <div className="px-3 text-[10px] font-extrabold text-slate-400/80 uppercase tracking-widest mb-1.5">
+            {group.section}
+          </div>
+          {group.items.map((item) => {
+            const Icon = item.icon;
+            const isActive = location.pathname === item.path;
+            return (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                onClick={() => setMobileMenuOpen(false)}
+                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+                  isActive
+                    ? 'bg-white/10 text-white border border-white/10 shadow-sm'
+                    : 'text-slate-400 hover:bg-white/5 hover:text-white'
+                }`}
+              >
+                <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-sky-400' : 'text-slate-400'}`} />
+                <span>{item.label}</span>
+              </NavLink>
+            );
+          })}
+        </div>
+      ))}
     </div>
   );
 
@@ -117,30 +155,30 @@ export default function Layout({ children }) {
     <div className="min-h-screen bg-[#f8fafc] flex">
       {/* ================= DESKTOP SIDEBAR ================= */}
       <aside className="hidden lg:flex w-64 bg-[#081a30] text-white flex-col justify-between p-4 border-r border-slate-800 shrink-0 select-none">
-        <div>
-          {/* Logo Brand Header */}
+        <div className="overflow-y-auto custom-scrollbar pr-1">
           <div className="flex items-center gap-3 px-2 py-3 mb-6 border-b border-slate-800/80">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-500 to-blue-600 flex items-center justify-center font-black text-white text-xs shadow-md shadow-sky-500/20 shrink-0">
               CXS
             </div>
             <div>
               <p className="text-sm font-bold tracking-tight text-white leading-none">CyberX Soft</p>
-              <p className="text-[10px] font-semibold text-slate-400 tracking-wider uppercase mt-1">Attendance Portal</p>
+              <p className="text-[10px] font-semibold text-slate-400 tracking-wider uppercase mt-1">
+                {userRole === 'admin' ? 'ADMIN CONSOLE' : 'ATTENDANCE PORTAL'}
+              </p>
             </div>
           </div>
 
           <NavLinksContent />
         </div>
 
-        {/* User Card & Logout Bottom */}
         <div className="pt-4 border-t border-slate-800/80">
           <div className="flex items-center justify-between p-2 rounded-xl bg-slate-900/60 border border-slate-800">
             <div className="flex items-center gap-2.5 overflow-hidden">
               <div className="w-8 h-8 rounded-lg bg-sky-500/20 text-sky-400 border border-sky-400/30 flex items-center justify-center font-bold text-xs shrink-0">
-                {(user?.name || 'US').substring(0, 2).toUpperCase()}
+                {(user?.fullName || user?.name || user?.username || 'US').substring(0, 2).toUpperCase()}
               </div>
               <div className="truncate">
-                <p className="text-xs font-bold text-white truncate">{user?.name}</p>
+                <p className="text-xs font-bold text-white truncate">{user?.fullName || user?.name || user?.username || 'User'}</p>
                 <p className="text-[10px] text-slate-400 capitalize">{user?.role}</p>
               </div>
             </div>
@@ -158,15 +196,13 @@ export default function Layout({ children }) {
       {/* ================= MOBILE SLIDE-OUT DRAWER ================= */}
       {mobileMenuOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex">
-          {/* Backdrop Overlay */}
           <div
-            className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
+            className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity"
             onClick={() => setMobileMenuOpen(false)}
           ></div>
 
-          {/* Slide-out Panel */}
           <div className="relative w-72 max-w-[80vw] bg-[#081a30] text-white flex flex-col justify-between p-5 z-10 shadow-2xl">
-            <div>
+            <div className="overflow-y-auto custom-scrollbar pr-1">
               <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-800">
                 <div className="flex items-center gap-2.5">
                   <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-sky-500 to-blue-600 flex items-center justify-center font-bold text-white text-xs">
@@ -203,10 +239,8 @@ export default function Layout({ children }) {
 
       {/* ================= MAIN CONTENT AREA ================= */}
       <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
-        {/* Top Navbar */}
         <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 lg:px-8 py-3.5 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            {/* Mobile Hamburger Toggle */}
             <button
               onClick={() => setMobileMenuOpen(true)}
               className="lg:hidden p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
@@ -225,30 +259,28 @@ export default function Layout({ children }) {
             </div>
           </div>
 
-          {/* User Profile Pill / Menu */}
           <div className="relative shrink-0">
             <button
               onClick={() => setProfileOpen(!profileOpen)}
               className="flex items-center gap-2.5 p-1.5 sm:px-3 sm:py-1.5 rounded-full bg-slate-50 hover:bg-slate-100 border border-slate-200/80 transition"
             >
               <div className="w-7 h-7 rounded-full bg-[#0d2a4a] text-white flex items-center justify-center text-xs font-bold">
-                {(user?.name || 'US').substring(0, 2).toUpperCase()}
+                {(user?.fullName || user?.name || user?.username || 'US').substring(0, 2).toUpperCase()}
               </div>
               <div className="hidden sm:block text-left text-xs pr-1">
-                <p className="font-bold text-slate-800 leading-none">{user?.name}</p>
+                <p className="font-bold text-slate-800 leading-none">{user?.fullName || user?.name || user?.username || 'User'}</p>
                 <p className="text-[10px] text-slate-400 capitalize mt-0.5">{user?.role}</p>
               </div>
               <ChevronDown className="w-3.5 h-3.5 text-slate-400 hidden sm:block" />
             </button>
 
-            {/* Profile Dropdown */}
             {profileOpen && (
               <div
                 className="absolute right-0 mt-2 w-48 bg-white rounded-2xl shadow-xl border border-slate-200/80 py-1.5 z-50 animate-in fade-in"
                 onMouseLeave={() => setProfileOpen(false)}
               >
                 <div className="px-4 py-2 border-b border-slate-100">
-                  <p className="text-xs font-bold text-slate-800 truncate">{user?.name}</p>
+                  <p className="text-xs font-bold text-slate-800 truncate">{user?.fullName || user?.name || 'User'}</p>
                   <p className="text-[10px] text-slate-400 truncate">@{user?.username}</p>
                 </div>
                 <NavLink
@@ -271,7 +303,6 @@ export default function Layout({ children }) {
           </div>
         </header>
 
-        {/* Page Canvas Body */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-full">
           {children}
         </main>
