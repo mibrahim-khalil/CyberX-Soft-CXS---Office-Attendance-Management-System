@@ -1,18 +1,46 @@
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
-import { asyncHandler } from './errorHandler.js';
-export const protect = asyncHandler(async (req,res,next)=>{
+
+const JWT_SECRET = process.env.JWT_SECRET || 'cyberx_secret_jwt_token_key_2026';
+
+export const protect = async (req, res, next) => {
   let token;
-  if(req.headers.authorization?.startsWith('Bearer')) token=req.headers.authorization.split(' ')[1];
-  if(!token) return res.status(401).json({message:'Not authorized, no token'});
-  try{
-    const dec = jwt.verify(token, process.env.JWT_SECRET);
-    const user = await User.findById(dec.id).select('-passwordHash');
-    if(!user || !user.isActive) return res.status(401).json({message:'Account disabled'});
-    req.user=user; next();
-  }catch{ return res.status(401).json({message:'Token invalid'}); }
-});
-export const authorize = (...roles)=>(req,res,next)=>{
-  if(!roles.includes(req.user.role)) return res.status(403).json({message:'Forbidden: insufficient permission'});
-  next();
+  if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
+    token = req.headers.authorization.split(' ')[1];
+  }
+
+  if (!token || token === 'null' || token === 'undefined') {
+    return res.status(401).json({ success: false, message: 'Not authorized, no token provided' });
+  }
+
+  try {
+    const cleanToken = token.replace(/^"(.*)"$/, '$1');
+    const decoded = jwt.verify(cleanToken, JWT_SECRET);
+    const userId = decoded.id || decoded._id;
+
+    req.user = await User.findById(userId).select('-password -passwordHash');
+    if (!req.user || req.user.isActive === false) {
+      return res.status(401).json({ success: false, message: 'User account deactivated or not found' });
+    }
+    next();
+  } catch (err) {
+    return res.status(401).json({ success: false, message: 'Not authorized, token invalid or expired' });
+  }
 };
+
+export const authorize = (...roles) => {
+  return (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({ success: false, message: 'Not authorized' });
+    }
+    const userRole = String(req.user.role || '').toLowerCase();
+    const allowed = roles.map((r) => String(r).toLowerCase());
+
+    if (!allowed.includes(userRole)) {
+      return res.status(403).json({ success: false, message: `Role ${req.user.role} is not authorized` });
+    }
+    next();
+  };
+};
+
+export default { protect, authorize };

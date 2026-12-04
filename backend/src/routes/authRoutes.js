@@ -1,12 +1,13 @@
 import express from 'express';
-import { login, me, logout, updateProfile } from '../controllers/authController.js';
+import { login, me, getMe, logout, register, updateProfile } from '../controllers/authController.js';
 import { protect } from '../middleware/auth.js';
 
-const r = express.Router();
+const router = express.Router();
 
-r.post('/login', login);
-r.post('/logout', protect, logout);
-r.get('/me', protect, me);
-r.put('/profile', protect, updateProfile); // Allow user to change username/password
+router.post('/login', login);
+router.post('/register', register);
+router.post('/logout', protect, logout);
+router.get('/me', protect, me);
+router.put('/profile', protect, updateProfile);
 
-export default r;
+export default router;

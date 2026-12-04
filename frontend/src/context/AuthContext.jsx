@@ -21,8 +21,14 @@ export const AuthProvider = ({ children }) => {
 
     const checkAuth = async () => {
       const storedToken = localStorage.getItem('token');
-      if (!storedToken) {
-        if (isMounted) setLoading(false);
+      if (!storedToken || storedToken === 'null' || storedToken === 'undefined') {
+        localStorage.removeItem('token');
+        localStorage.removeItem('user');
+        if (isMounted) {
+          setUser(null);
+          setToken(null);
+          setLoading(false);
+        }
         return;
       }
 
@@ -34,15 +40,12 @@ export const AuthProvider = ({ children }) => {
           localStorage.setItem('user', JSON.stringify(userData));
         }
       } catch (err) {
-        console.warn('Session verification failed, using cached session:', err?.message);
-        // Fallback to cached localStorage user if backend endpoint is unavailable
-        const cachedUser = localStorage.getItem('user');
-        if (cachedUser && isMounted) {
-          try {
-            setUser(JSON.parse(cachedUser));
-          } catch {
-            setUser(null);
-          }
+        console.warn('Session expired or invalid, clearing local session.');
+        if (isMounted) {
+          setUser(null);
+          setToken(null);
+          localStorage.removeItem('token');
+          localStorage.removeItem('user');
         }
       } finally {
         if (isMounted) setLoading(false);
@@ -55,11 +58,30 @@ export const AuthProvider = ({ children }) => {
     };
   }, []);
 
-  const login = (userData, authToken) => {
-    setUser(userData);
-    setToken(authToken);
-    if (userData) localStorage.setItem('user', JSON.stringify(userData));
-    if (authToken) localStorage.setItem('token', authToken);
+  // Async login method that performs the actual API call
+  const login = async (identifier, password) => {
+    const cleanId = String(identifier || '').trim();
+    const res = await api.post('/auth/login', {
+      identifier: cleanId,
+      email: cleanId,
+      username: cleanId,
+      password: password
+    });
+
+    if (res.data && (res.data.token || res.data.success)) {
+      const userData = res.data.user;
+      const authToken = res.data.token;
+
+      setUser(userData);
+      setToken(authToken);
+
+      if (userData) localStorage.setItem('user', JSON.stringify(userData));
+      if (authToken) localStorage.setItem('token', authToken);
+
+      return userData;
+    } else {
+      throw new Error(res.data?.message || 'Login failed');
+    }
   };
 
   const logout = () => {

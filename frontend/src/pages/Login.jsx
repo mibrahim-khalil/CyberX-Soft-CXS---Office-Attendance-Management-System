@@ -24,25 +24,29 @@ export default function Login() {
     e.preventDefault();
     setError('');
 
-    if (!identifier.trim() || !password) {
+    const cleanId = identifier.trim();
+    if (!cleanId || !password) {
       setError('Please enter your username/email and password.');
       return;
     }
 
     try {
       setLoading(true);
-      const user = await login(identifier.trim(), password);
+      const user = await login(cleanId, password);
 
-      if (user.role === 'admin') {
+      const role = String(user?.role || '').toLowerCase();
+      if (role === 'admin') {
         navigate('/', { replace: true });
-      } else if (user.role === 'employee') {
+      } else if (role === 'employee') {
         navigate('/portal', { replace: true });
       } else {
         navigate('/monitoring', { replace: true });
       }
     } catch (err) {
+      console.error('Login submit error:', err);
       setError(
         err.response?.data?.message ||
+        err.message ||
         'Authentication failed. Please check your credentials.'
       );
     } finally {
@@ -86,7 +90,7 @@ export default function Login() {
             </div>
           </div>
 
-          {/* Display Heading — Formatted in Plus Jakarta Sans */}
+          {/* Display Heading */}
           <h1 className="text-4xl sm:text-5xl xl:text-[3.6rem] font-extrabold uppercase text-white tracking-tight leading-[1.08] drop-shadow-sm">
             ATTENDANCE<br />
             <span className="text-transparent bg-clip-text bg-gradient-to-r from-sky-400 via-sky-200 to-white">
@@ -94,7 +98,6 @@ export default function Login() {
             </span>
           </h1>
 
-          {/* Subtext description */}
           <p className="mt-5 text-sky-100/80 text-sm xl:text-base font-normal leading-relaxed max-w-md">
             Manage attendance, monitor real-time activity, track breaks down to the second, and view staff reports — all in one place.
           </p>
@@ -123,7 +126,7 @@ export default function Login() {
       <div className="w-full lg:w-1/2 flex items-center justify-center p-6 sm:p-10 md:p-14 relative bg-[#f8fafc]">
         <div className="w-full max-w-[430px]">
 
-          {/* Mobile Header (Only visible on small screens) */}
+          {/* Mobile Header */}
           <div className="lg:hidden mb-8 text-center flex flex-col items-center">
             <img src="/logo.png" alt="CyberX Soft" className="h-12 w-auto object-contain mb-2" />
             <p className="text-xs text-slate-500 font-medium">Office Attendance Management</p>
@@ -131,7 +134,6 @@ export default function Login() {
 
           {/* Sign-in Card */}
           <div className="bg-white rounded-3xl p-8 sm:p-10 border border-slate-200/80 shadow-xl shadow-slate-200/50">
-            {/* Header */}
             <div className="mb-7">
               <h2 className="text-2xl sm:text-3xl font-bold text-[#0d2a4a] tracking-tight">
                 Sign in
@@ -151,7 +153,6 @@ export default function Login() {
 
             {/* Form Fields */}
             <form onSubmit={handleSubmit} className="space-y-5">
-              {/* Username or Email Input */}
               <div>
                 <label className="block text-xs font-semibold text-[#0d2a4a] mb-2 tracking-wide">
                   Username or Email
@@ -164,7 +165,7 @@ export default function Login() {
                     type="text"
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder="username"
+                    placeholder="admin@office.com or username"
                     autoComplete="username"
                     required
                     className="w-full pl-11 pr-4 py-3.5 bg-[#edf3fa] hover:bg-[#e6eff8] focus:bg-white border border-[#d6e3f2] focus:border-[#0d2a4a] rounded-2xl text-sm font-medium text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-4 focus:ring-sky-500/10 transition-all"
@@ -172,7 +173,6 @@ export default function Login() {
                 </div>
               </div>
 
-              {/* Password Input */}
               <div>
                 <label className="block text-xs font-semibold text-[#0d2a4a] mb-2 tracking-wide">
                   Password
@@ -185,7 +185,7 @@ export default function Login() {
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="******"
+                    placeholder="••••••••"
                     autoComplete="current-password"
                     required
                     className="w-full pl-11 pr-11 py-3.5 bg-[#edf3fa] hover:bg-[#e6eff8] focus:bg-white border border-[#d6e3f2] focus:border-[#0d2a4a] rounded-2xl text-sm font-medium text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-4 focus:ring-sky-500/10 transition-all"
@@ -201,7 +201,6 @@ export default function Login() {
                 </div>
               </div>
 
-              {/* Submit Button */}
               <button
                 type="submit"
                 disabled={loading}
@@ -211,7 +210,6 @@ export default function Login() {
               </button>
             </form>
 
-            {/* Bottom Security Note */}
             <div className="mt-7 pt-5 border-t border-slate-100 text-center">
               <p className="text-[11px] text-slate-400 flex items-center justify-center gap-1.5 font-medium">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />

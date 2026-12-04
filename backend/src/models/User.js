@@ -1,7 +1,6 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 
-// Export helper functions required by authController.js
 export const hashPass = async (password) => {
   if (!password) return '';
   const salt = await bcrypt.genSalt(10);
@@ -20,6 +19,10 @@ const userSchema = new mongoose.Schema(
       required: true,
       trim: true
     },
+    fullName: {
+      type: String,
+      trim: true
+    },
     username: {
       type: String,
       required: true,
@@ -34,7 +37,6 @@ const userSchema = new mongoose.Schema(
       trim: true,
       lowercase: true
     },
-    // Both fields supported for seamless database backward compatibility
     password: {
       type: String
     },
@@ -43,8 +45,9 @@ const userSchema = new mongoose.Schema(
     },
     role: {
       type: String,
-      enum: ['admin', 'incharge', 'employee'],
-      default: 'employee'
+      enum: ['admin', 'incharge', 'manager', 'hr', 'employee'],
+      default: 'employee',
+      lowercase: true
     },
     employeeId: {
       type: mongoose.Schema.Types.ObjectId,
@@ -58,16 +61,14 @@ const userSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
-    strict: false // Allows documents with existing schema variations to load without stripping fields
+    strict: false
   }
 );
 
-// Pre-save hook: keeps password and passwordHash in sync and hashed
 userSchema.pre('save', async function (next) {
   let pass = this.password || this.passwordHash;
   if (!pass) return next();
 
-  // If password was modified or either field is plain text
   if (this.isModified('password') || this.isModified('passwordHash')) {
     if (
       typeof pass === 'string' &&
@@ -92,18 +93,15 @@ userSchema.pre('save', async function (next) {
   }
 });
 
-// Safe password verification: handles passwordHash, password, and plain-text fallback
 userSchema.methods.matchPassword = async function (candidatePassword) {
   if (!candidatePassword) return false;
 
-  // Retrieve hash from any available source on the document
   let hash =
     this.passwordHash ||
     this.password ||
     this._doc?.passwordHash ||
     this._doc?.password;
 
-  // If hash is not loaded on this instance, fetch directly from DB
   if (!hash && this._id) {
     const raw = await mongoose
       .model('User')
@@ -113,17 +111,15 @@ userSchema.methods.matchPassword = async function (candidatePassword) {
     hash = raw?.passwordHash || raw?.password;
   }
 
-  // Guard against undefined to prevent bcrypt from crashing
   if (!hash || typeof hash !== 'string') {
     return false;
   }
 
-  // Standard bcrypt comparison
   if (hash.startsWith('$2a$') || hash.startsWith('$2b$') || hash.startsWith('$2y$')) {
     return bcrypt.compare(candidatePassword, hash);
   }
 
-  // Plain-text fallback: auto-upgrade to bcrypt hash
+  // Plain-text auto-upgrade fallback
   if (candidatePassword === hash) {
     const salt = await bcrypt.genSalt(10);
     const newHash = await bcrypt.hash(candidatePassword, salt);
