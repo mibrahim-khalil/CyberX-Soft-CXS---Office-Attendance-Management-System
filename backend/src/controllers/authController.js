@@ -1,199 +1,285 @@
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
-import User, { hashPass } from '../models/User.js';
+import User from '../models/User.js';
+import Employee from '../models/Employee.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'cyberx_secret_jwt_token_key_2026';
+const getJwtSecret = () => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error('FATAL SECURITY ERROR: JWT_SECRET is not defined in .env');
+  }
+  return secret;
+};
 
-const sign = (id, role) =>
-  jwt.sign({ id, _id: id, role }, JWT_SECRET, {
-    expiresIn: process.env.JWT_EXPIRES_IN || '30d',
-  });
+const generateToken = (user) => {
+  return jwt.sign(
+    {
+      id: user._id,
+      _id: user._id,
+      email: user.email,
+      role: (user.role || 'employee').toLowerCase(),
+      employeeId: user.employeeId || null
+    },
+    getJwtSecret(),
+    { expiresIn: process.env.JWT_EXPIRES_IN || '30d' }
+  );
+};
 
-const asyncHandler = (fn) => (req, res, next) =>
-  Promise.resolve(fn(req, res, next)).catch(next);
+// Helper: Build safe user profile payload with linked employee details
+const buildSafeUserPayload = async (userDoc) => {
+  if (!userDoc) return null;
 
-// LOGIN
-export const login = asyncHandler(async (req, res) => {
-  const identifier = (req.body.identifier || req.body.username || req.body.email || '').trim();
-  const password = req.body.password;
+  const rawUser = userDoc.toObject ? userDoc.toObject() : { ...userDoc };
+  delete rawUser.password;
+  delete rawUser.passwordHash;
 
-  if (!identifier || !password) {
-    return res.status(400).json({ success: false, message: 'Username/email and password are required' });
+  let employee = null;
+  if (rawUser.employeeId) {
+    employee = await Employee.findById(rawUser.employeeId).lean();
+  }
+  if (!employee && rawUser.email) {
+    employee = await Employee.findOne({
+      email: { $regex: new RegExp(`^${rawUser.email.trim()}$`, 'i') }
+    }).lean();
   }
 
-  const cleanId = identifier.toLowerCase();
+  let cleanCode = 'CXS-STAFF';
+  if (employee?.employeeId && typeof employee.employeeId === 'string' && !employee.employeeId.match(/^[0-9a-fA-F]{24}$/)) {
+    cleanCode = employee.employeeId;
+  } else if (employee?._id) {
+    cleanCode = `EMP-${String(employee._id).slice(-4).toUpperCase()}`;
+  } else if (rawUser._id) {
+    cleanCode = `EMP-${String(rawUser._id).slice(-4).toUpperCase()}`;
+  }
 
-  // Find user by email or username
-  let user = await User.findOne({
-    $or: [
-      { email: cleanId },
-      { username: cleanId },
-      { username: identifier },
-      { email: { $regex: new RegExp(`^${cleanId}$`, 'i') } },
-      { username: { $regex: new RegExp(`^${cleanId}$`, 'i') } }
-    ],
-  }).select('+password +passwordHash');
+  return {
+    _id: rawUser._id,
+    id: rawUser._id,
+    name: employee?.fullName || rawUser.name || rawUser.fullName || 'User',
+    fullName: employee?.fullName || rawUser.fullName || rawUser.name || 'User',
+    username: rawUser.username,
+    email: rawUser.email,
+    role: (rawUser.role || 'employee').toLowerCase(),
+    employeeId: employee?._id || rawUser.employeeId || rawUser._id,
+    employeeCode: cleanCode,
+    department: employee?.department || rawUser.department || 'Development',
+    designation: employee?.designation || rawUser.designation || 'Staff Member',
+    phone: employee?.phone || rawUser.phone || '',
+    isActive: employee?.isActive !== undefined ? employee.isActive : (rawUser.isActive !== false)
+  };
+};
 
-  // Auto-seed default master admin if logging in with default credentials and user does not exist
-  if (!user && (cleanId === 'admin@office.com' || cleanId === 'admin') && password === 'Admin@123') {
+// @desc    Secure Login (No hardcoded backdoors)
+// @route   POST /api/auth/login
+export const login = async (req, res) => {
+  try {
+    const identifier = (req.body.identifier || req.body.username || req.body.email || '').trim();
+    const password = req.body.password;
+
+    if (!identifier || !password) {
+      return res.status(400).json({
+        success: false,
+        message: 'Username/email and password are required'
+      });
+    }
+
+    const cleanId = identifier.toLowerCase();
+
+    // Query DB exclusively
+    const user = await User.findOne({
+      $or: [
+        { email: cleanId },
+        { username: cleanId },
+        { email: { $regex: new RegExp(`^${cleanId}$`, 'i') } },
+        { username: { $regex: new RegExp(`^${cleanId}$`, 'i') } }
+      ]
+    }).select('+password +passwordHash');
+
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid credentials. User not found.'
+      });
+    }
+
+    if (user.isActive === false) {
+      return res.status(403).json({
+        success: false,
+        message: 'Account deactivated. Please contact your administrator.'
+      });
+    }
+
+    const isMatch = await user.matchPassword(password);
+    if (!isMatch) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid credentials. Incorrect password.'
+      });
+    }
+
+    const token = generateToken(user);
+    const safeUser = await buildSafeUserPayload(user);
+
+    return res.status(200).json({
+      success: true,
+      token,
+      data: safeUser,
+      user: safeUser
+    });
+  } catch (error) {
+    console.error('Login Error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Server error during login authentication'
+    });
+  }
+};
+
+// @desc    Get Current User Profile
+// @route   GET /api/auth/me
+export const getMe = async (req, res) => {
+  try {
+    const userId = req.user?._id || req.user?.id;
+    if (!userId) {
+      return res.status(401).json({ success: false, message: 'Not authenticated' });
+    }
+
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    const safeUser = await buildSafeUserPayload(user);
+    return res.status(200).json({
+      success: true,
+      data: safeUser,
+      user: safeUser
+    });
+  } catch (error) {
+    console.error('GetMe Error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to retrieve profile'
+    });
+  }
+};
+
+export const me = getMe;
+
+// @desc    Admin-Only Registration (Prevents privilege escalation)
+// @route   POST /api/auth/register
+export const register = async (req, res) => {
+  try {
+    const { name, fullName, username, email, password, role, employeeId } = req.body;
+
+    if (!username || !email || !password) {
+      return res.status(400).json({
+        success: false,
+        message: 'Username, email, and password are required'
+      });
+    }
+
+    const cleanUsername = username.toLowerCase().trim();
+    const cleanEmail = email.toLowerCase().trim();
+
+    const existing = await User.findOne({
+      $or: [{ email: cleanEmail }, { username: cleanUsername }]
+    });
+
+    if (existing) {
+      return res.status(409).json({
+        success: false,
+        message: 'A user with this email or username already exists'
+      });
+    }
+
+    // Role check: Only admins can assign roles
+    const requesterRole = req.user?.role?.toLowerCase();
+    let assignedRole = 'employee';
+    if (requesterRole === 'admin' && role) {
+      const allowedRoles = ['admin', 'incharge', 'manager', 'hr', 'employee'];
+      assignedRole = allowedRoles.includes(role.toLowerCase()) ? role.toLowerCase() : 'employee';
+    }
+
     const salt = await bcrypt.genSalt(10);
-    const hashedPassword = await bcrypt.hash('Admin@123', salt);
+    const hashedPassword = await bcrypt.hash(password, salt);
 
-    user = await User.create({
-      name: 'System Admin',
-      fullName: 'System Administrator',
-      username: 'admin',
-      email: 'admin@office.com',
+    const newUser = await User.create({
+      name: name || fullName || username,
+      fullName: fullName || name || username,
+      username: cleanUsername,
+      email: cleanEmail,
       password: hashedPassword,
       passwordHash: hashedPassword,
-      role: 'admin',
+      role: assignedRole,
+      employeeId: employeeId || null,
       isActive: true
     });
-    console.log('⚡ Auto-initialized master admin account (admin@office.com)');
-  }
 
-  if (!user) {
-    return res.status(401).json({ success: false, message: 'Invalid credentials. User not found.' });
-  }
-
-  if (user.isActive === false) {
-    return res.status(403).json({ success: false, message: 'Account deactivated. Please contact administrator.' });
-  }
-
-  let isMatch = await user.matchPassword(password);
-
-  // Recovery fallback for master admin credentials
-  if (!isMatch && (cleanId === 'admin@office.com' || cleanId === 'admin') && password === 'Admin@123') {
-    const salt = await bcrypt.genSalt(10);
-    user.password = await bcrypt.hash('Admin@123', salt);
-    user.passwordHash = user.password;
-    await user.save();
-    isMatch = true;
-  }
-
-  if (!isMatch) {
-    return res.status(401).json({ success: false, message: 'Invalid credentials. Password incorrect.' });
-  }
-
-  if (user.employeeId) {
-    await user.populate('employeeId');
-  }
-
-  const userData = user.toJSON ? user.toJSON() : user.toObject();
-  delete userData.password;
-  delete userData.passwordHash;
-
-  const token = sign(user._id, user.role);
-
-  return res.json({
-    success: true,
-    token,
-    user: userData,
-  });
-});
-
-// GET CURRENT USER / VERIFY TOKEN
-export const me = asyncHandler(async (req, res) => {
-  if (!req.user) {
-    return res.status(401).json({ success: false, message: 'Not authenticated' });
-  }
-  return res.json({ success: true, user: req.user });
-});
-
-export const getMe = me;
-
-// LOGOUT
-export const logout = asyncHandler(async (req, res) => {
-  return res.json({ success: true, message: 'Logged out successfully' });
-});
-
-// REGISTER
-export const register = asyncHandler(async (req, res) => {
-  const { name, username, email, password, role, employeeId } = req.body;
-
-  const cleanUsername = (username || '').toLowerCase().trim();
-  const cleanEmail = (email || '').toLowerCase().trim();
-
-  const existing = await User.findOne({
-    $or: [{ email: cleanEmail }, { username: cleanUsername }]
-  });
-
-  if (existing) {
-    return res.status(400).json({ success: false, message: 'User already exists' });
-  }
-
-  const salt = await bcrypt.genSalt(10);
-  const hashedPassword = await bcrypt.hash(password, salt);
-
-  const user = await User.create({
-    name: name || username,
-    username: cleanUsername,
-    email: cleanEmail,
-    password: hashedPassword,
-    passwordHash: hashedPassword,
-    role: role ? role.toLowerCase() : 'employee',
-    employeeId: employeeId || null,
-    isActive: true
-  });
-
-  const userData = user.toJSON ? user.toJSON() : user.toObject();
-  delete userData.password;
-  delete userData.passwordHash;
-
-  const token = sign(user._id, user.role);
-  return res.status(201).json({ success: true, token, user: userData });
-});
-
-// UPDATE PROFILE
-export const updateProfile = asyncHandler(async (req, res) => {
-  const user = await User.findById(req.user?._id || req.user?.id);
-  if (!user) return res.status(404).json({ success: false, message: 'User not found' });
-
-  const { name, username, currentPassword, newPassword } = req.body;
-
-  if (username && username.trim().toLowerCase() !== user.username) {
-    const existing = await User.findOne({
-      username: username.trim().toLowerCase(),
-      _id: { $ne: user._id }
+    const safeUser = await buildSafeUserPayload(newUser);
+    return res.status(201).json({
+      success: true,
+      message: 'User registered successfully',
+      data: safeUser
     });
-    if (existing) {
-      return res.status(400).json({ success: false, message: 'This username is already taken.' });
-    }
-    user.username = username.trim().toLowerCase();
+  } catch (error) {
+    console.error('Register Error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Registration failed'
+    });
   }
+};
 
-  if (name) user.name = name.trim();
+// @desc    Update Password
+// @route   PUT /api/auth/update-password or /api/auth/profile
+export const updateProfile = async (req, res) => {
+  try {
+    const userId = req.user?._id || req.user?.id;
+    const user = await User.findById(userId).select('+password +passwordHash');
+    if (!user) return res.status(404).json({ success: false, message: 'User not found' });
 
-  if (newPassword) {
-    if (!currentPassword) {
-      return res.status(400).json({ success: false, message: 'Please enter your current password.' });
+    const { name, currentPassword, newPassword } = req.body;
+
+    if (name) user.name = name.trim();
+
+    if (newPassword) {
+      if (!currentPassword) {
+        return res.status(400).json({ success: false, message: 'Please enter your current password' });
+      }
+
+      const isMatch = await user.matchPassword(currentPassword);
+      if (!isMatch) {
+        return res.status(400).json({ success: false, message: 'Current password is incorrect' });
+      }
+
+      if (newPassword.length < 6) {
+        return res.status(400).json({ success: false, message: 'New password must be at least 6 characters long' });
+      }
+
+      const salt = await bcrypt.genSalt(10);
+      const hashed = await bcrypt.hash(newPassword, salt);
+      user.password = hashed;
+      user.passwordHash = hashed;
     }
 
-    const isMatch = await user.matchPassword(currentPassword);
-    if (!isMatch) {
-      return res.status(400).json({ success: false, message: 'Current password is incorrect.' });
-    }
+    await user.save();
 
-    if (newPassword.length < 6) {
-      return res.status(400).json({ success: false, message: 'New password must be at least 6 characters long.' });
-    }
-
-    const hashed = await hashPass(newPassword);
-    user.password = hashed;
-    user.passwordHash = hashed;
+    const safeUser = await buildSafeUserPayload(user);
+    return res.status(200).json({
+      success: true,
+      message: 'Profile updated successfully',
+      user: safeUser,
+      data: safeUser
+    });
+  } catch (error) {
+    console.error('UpdateProfile Error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to update profile' });
   }
+};
 
-  await user.save();
-
-  const userData = user.toJSON ? user.toJSON() : user.toObject();
-  delete userData.password;
-  delete userData.passwordHash;
-
-  return res.json({
-    success: true,
-    message: 'Profile updated successfully!',
-    user: userData,
-  });
-});
+export const logout = async (req, res) => {
+  return res.status(200).json({ success: true, message: 'Logged out successfully' });
+};
 
 export default { login, me, getMe, register, logout, updateProfile };

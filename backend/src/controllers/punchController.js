@@ -50,13 +50,21 @@ const calcDurationSeconds = (startStr, endStr) => {
   return Math.max(0, s2 - s1);
 };
 
-// Helper: Extract clean IPv4/IPv6 client address
+/**
+ * SECURE IP EXTRACTION:
+ * Relies strictly on Express's validated TCP connection address (req.ip / socket).
+ * Completely ignores user-forged client headers.
+ */
 const getClientIp = (req) => {
-  let ip = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '';
-  if (ip.includes(',')) ip = ip.split(',')[0];
-  ip = ip.trim();
-  if (ip.startsWith('::ffff:')) ip = ip.replace('::ffff:', '');
-  return ip;
+  let ip = req.ip || req.socket?.remoteAddress || req.connection?.remoteAddress || '';
+  
+  if (ip.startsWith('::ffff:')) {
+    ip = ip.replace('::ffff:', '');
+  }
+  if (ip === '::1') {
+    ip = '127.0.0.1';
+  }
+  return ip.trim();
 };
 
 // Universal Employee Resolver
@@ -122,18 +130,30 @@ const findTodayAttendance = async (employeeId, todayDate) => {
   }).sort({ createdAt: -1 });
 };
 
-// Helper: Verify IP address against allowed list
+/**
+ * SECURE IP VERIFICATION:
+ * Strict equality comparison only. Substring injection is prevented.
+ */
 const checkIpAllowed = (req, settings) => {
-  const isEnforced = settings?.strictMode || settings?.enforceOfficeIp;
+  const isEnforced = Boolean(settings?.strictMode || settings?.enforceOfficeIp);
+  const clientIp = getClientIp(req);
+
   if (!settings || !isEnforced) return true;
 
-  const clientIp = getClientIp(req);
   const allowed = (settings.officeIps || [])
-    .map((ip) => ip.trim())
+    .map((ip) => String(ip).replace('::ffff:', '').trim().toLowerCase())
     .filter((ip) => ip.length > 0);
 
   if (allowed.length === 0) return true;
-  return allowed.some((ip) => ip === clientIp || clientIp.includes(ip));
+
+  const clientNormalized = clientIp.toLowerCase();
+
+  // Strict exact match
+  return allowed.some((allowedIp) => {
+    if (allowedIp === clientNormalized) return true;
+    if (allowedIp === '127.0.0.1' && (clientNormalized === '127.0.0.1' || clientNormalized === 'localhost')) return true;
+    return false;
+  });
 };
 
 // Safe Activity Logger
@@ -152,7 +172,7 @@ export const getPunchStatus = async (req, res) => {
     }
 
     const todayDate = getPKTDate();
-    const settings = (await OfficeSettings.findOne()) || { enforceOfficeIp: false, officeIps: [] };
+    const settings = (await OfficeSettings.findOne()) || { strictMode: false, officeIps: [] };
 
     const clientIp = getClientIp(req);
     const isAllowedIp = checkIpAllowed(req, settings);
@@ -325,9 +345,10 @@ export const punchIn = async (req, res) => {
 
     const settings = (await OfficeSettings.findOne()) || {};
     if (!checkIpAllowed(req, settings)) {
+      const clientIp = getClientIp(req);
       return res.status(403).json({
         success: false,
-        message: 'Punch blocked: You must be connected to office WiFi.'
+        message: `Punch blocked: You must be connected to office WiFi. (Detected IP: ${clientIp})`
       });
     }
 
@@ -336,7 +357,6 @@ export const punchIn = async (req, res) => {
     let attendance = await findTodayAttendance(employee._id, todayDate);
 
     if (attendance && attendance.checkIn) {
-      // Return existing attendance directly so the UI stays synchronized
       return res.json({
         success: true,
         message: `Already checked in at ${attendance.checkIn}`,
@@ -344,8 +364,16 @@ export const punchIn = async (req, res) => {
       });
     }
 
-    const lateThreshold = settings.lateThresholdTime || settings.lateThreshold || '09:30 AM';
-    const status = 'Present';
+    // Dynamic Late Threshold Calculation
+    const lateThresholdStr = settings.lateThreshold || settings.lateThresholdTime || '09:30';
+    let status = 'Present';
+
+    // Parse seconds to compare arrival against late threshold
+    const timeNowSec = calcDurationSeconds('00:00:00', timeNow);
+    const thresholdSec = calcDurationSeconds('00:00:00', lateThresholdStr);
+    if (thresholdSec > 0 && timeNowSec > thresholdSec) {
+      status = 'Late';
+    }
 
     if (!attendance) {
       attendance = new Attendance({
@@ -370,12 +398,12 @@ export const punchIn = async (req, res) => {
       userId: req.user._id,
       action: 'PUNCH_IN',
       affectedRecord: `Attendance/${attendance._id}`,
-      description: `${employee.fullName || employee.name} punched in at ${timeNow}`
+      description: `${employee.fullName || employee.name} punched in at ${timeNow} (Status: ${status})`
     });
 
     res.json({
       success: true,
-      message: `Punched in successfully at ${timeNow}`,
+      message: `Punched in successfully at ${timeNow} (${status})`,
       attendance
     });
   } catch (err) {
@@ -493,9 +521,10 @@ export const punchOut = async (req, res) => {
 
     const settings = (await OfficeSettings.findOne()) || {};
     if (!checkIpAllowed(req, settings)) {
+      const clientIp = getClientIp(req);
       return res.status(403).json({
         success: false,
-        message: 'Punch blocked: You must be connected to office WiFi.'
+        message: `Punch blocked: You must be connected to office WiFi. (Detected IP: ${clientIp})`
       });
     }
 
@@ -519,7 +548,7 @@ export const punchOut = async (req, res) => {
         startTime: breakStart,
         endTime: timeNow,
         durationSeconds: durationSecs,
-        durationMinutes: parseFloat((durationSecs / 60).toFixed(2)),
+        durationMinutes,
         reason: 'Auto-closed on Punch Out'
       });
       attendance.totalBreakSeconds = (attendance.totalBreakSeconds || 0) + durationSecs;

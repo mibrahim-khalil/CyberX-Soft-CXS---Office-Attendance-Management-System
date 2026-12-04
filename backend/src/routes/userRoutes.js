@@ -7,8 +7,13 @@ import {
   toggleUserStatus,
   deleteUser
 } from '../controllers/userController.js';
+import { protect, authorize } from '../middleware/auth.js';
 
 const router = express.Router();
+
+// Enforce authentication & Admin-only authorization on ALL user management endpoints
+router.use(protect);
+router.use(authorize('admin'));
 
 router.get('/', getUsers);
 router.post('/', createUser);
