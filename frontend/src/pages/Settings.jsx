@@ -14,9 +14,15 @@ import {
   Info,
   Smartphone,
   Check,
-  RefreshCw
+  RefreshCw,
+  User,
+  Briefcase,
+  Mail,
+  Shield,
+  Laptop
 } from 'lucide-react';
 import api from '../api/axios.js';
+import { useAuth } from '../context/AuthContext.jsx';
 
 // Custom Modern Time Picker Popover (Matches Plus Jakarta Sans & SIRA UI)
 const ModernTimePicker = ({ value, onChange, label, hint }) => {
@@ -163,11 +169,17 @@ const ModernTimePicker = ({ value, onChange, label, hint }) => {
 };
 
 export default function Settings() {
+  const { user } = useAuth();
+  const isEmployee = user?.role?.toLowerCase() === 'employee';
+
   const [loading, setLoading] = useState(true);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [error, setError] = useState(null);
 
-  // Settings State
+  // Live Employee Detailed Profile
+  const [profileData, setProfileData] = useState(null);
+
+  // Admin Settings State
   const [strictMode, setStrictMode] = useState(false);
   const [officeIps, setOfficeIps] = useState('');
   const [shiftStart, setShiftStart] = useState('09:00');
@@ -177,16 +189,45 @@ export default function Settings() {
   const [detectedIp, setDetectedIp] = useState('Detecting...');
   const [isDetectingIp, setIsDetectingIp] = useState(true);
 
-  // Password / Admin Profile State
+  // Password / Profile State
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordMsg, setPasswordMsg] = useState(null);
+  const [passwordLoading, setPasswordLoading] = useState(false);
 
   useEffect(() => {
     fetchSettings();
     detectPublicIp();
-  }, []);
+    if (isEmployee) {
+      fetchEmployeeProfile();
+    }
+  }, [isEmployee]);
+
+  const fetchEmployeeProfile = async () => {
+    try {
+      // Fetch full employee details to get live Department and Designation
+      const res = await api.get('/auth/me');
+      if (res.data?.success && res.data?.data) {
+        setProfileData(res.data.data);
+      }
+    } catch {
+      // Fallback to employees list check if needed
+      try {
+        const empRes = await api.get('/employees');
+        if (empRes.data?.success && Array.isArray(empRes.data?.data)) {
+          const matched = empRes.data.data.find(e => 
+            e.email?.toLowerCase() === user?.email?.toLowerCase() ||
+            e._id === user?._id ||
+            e.employeeCode === user?.employeeCode
+          );
+          if (matched) setProfileData(matched);
+        }
+      } catch (err) {
+        console.warn('Could not load extra employee profile:', err.message);
+      }
+    }
+  };
 
   const fetchSettings = async () => {
     try {
@@ -200,7 +241,7 @@ export default function Settings() {
         setLateThreshold(data.lateThreshold || '09:30');
       }
     } catch (err) {
-      console.warn('Backend settings endpoint not reachable yet:', err.message);
+      console.warn('Backend settings endpoint error:', err.message);
     } finally {
       setLoading(false);
     }
@@ -294,6 +335,7 @@ export default function Settings() {
     }
 
     try {
+      setPasswordLoading(true);
       const res = await api.put('/auth/update-password', {
         currentPassword,
         newPassword
@@ -310,9 +352,262 @@ export default function Settings() {
         type: 'error', 
         text: err.response?.data?.message || 'Failed to update password.' 
       });
+    } finally {
+      setPasswordLoading(false);
     }
   };
 
+  // Helper to format clean employee code without raw MongoDB _id
+  const getCleanEmployeeCode = () => {
+    const rawCode = profileData?.employeeCode || profileData?.employeeId || user?.employeeCode || user?.employeeId;
+    if (!rawCode) return 'CXS-STAFF';
+    // If it's a 24-character hexadecimal MongoDB ObjectId, format nicely
+    if (typeof rawCode === 'string' && /^[0-9a-fA-F]{24}$/.test(rawCode)) {
+      return `EMP-${rawCode.slice(-4).toUpperCase()}`;
+    }
+    return String(rawCode).toUpperCase();
+  };
+
+  // ==========================================
+  // VIEW 1: EMPLOYEE ACCOUNT SETTINGS VIEW
+  // ==========================================
+  if (isEmployee) {
+    const displayName = profileData?.fullName || profileData?.name || user?.fullName || user?.name || 'Authorized Employee';
+    const displayDesignation = profileData?.designation || user?.designation || 'Frontend Developer';
+    const displayDepartment = profileData?.department || user?.department || 'Development';
+    const displayEmail = profileData?.email || user?.email || user?.username || 'employee@cyberxsoft';
+
+    return (
+      <div className="w-full space-y-8 pb-12 font-sans antialiased text-slate-800">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+          
+          {/* Employee Profile Overview Card */}
+          <div className="lg:col-span-2 space-y-8">
+            <div className="bg-white rounded-3xl border border-slate-100 p-6 sm:p-8 shadow-sm space-y-6">
+              <div className="flex items-center space-x-3.5 pb-6 border-b border-slate-100">
+                <div className="w-12 h-12 rounded-2xl bg-[#0c2443]/10 border border-[#0c2443]/20 flex items-center justify-center text-[#0c2443]">
+                  <User className="w-6 h-6" />
+                </div>
+                <div>
+                  <h2 className="text-base sm:text-lg font-bold text-[#081a30] tracking-tight">
+                    My Account & Employment Profile
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-500 font-medium">
+                    Your official employee credentials and work assignment details.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="p-4 bg-slate-50/70 border border-slate-100 rounded-2xl space-y-1">
+                  <div className="flex items-center space-x-2 text-slate-400 text-xs font-semibold uppercase tracking-wider">
+                    <User className="w-3.5 h-3.5" />
+                    <span>Full Name</span>
+                  </div>
+                  <div className="text-sm font-bold text-[#081a30]">
+                    {displayName}
+                  </div>
+                </div>
+
+                <div className="p-4 bg-slate-50/70 border border-slate-100 rounded-2xl space-y-1">
+                  <div className="flex items-center space-x-2 text-slate-400 text-xs font-semibold uppercase tracking-wider">
+                    <Shield className="w-3.5 h-3.5" />
+                    <span>Employee Code</span>
+                  </div>
+                  <div className="text-sm font-bold text-[#0c2443] font-mono">
+                    {getCleanEmployeeCode()}
+                  </div>
+                </div>
+
+                <div className="p-4 bg-slate-50/70 border border-slate-100 rounded-2xl space-y-1">
+                  <div className="flex items-center space-x-2 text-slate-400 text-xs font-semibold uppercase tracking-wider">
+                    <Briefcase className="w-3.5 h-3.5" />
+                    <span>Designation</span>
+                  </div>
+                  <div className="text-sm font-bold text-slate-800">
+                    {displayDesignation}
+                  </div>
+                </div>
+
+                <div className="p-4 bg-slate-50/70 border border-slate-100 rounded-2xl space-y-1">
+                  <div className="flex items-center space-x-2 text-slate-400 text-xs font-semibold uppercase tracking-wider">
+                    <Building2 className="w-3.5 h-3.5" />
+                    <span>Department</span>
+                  </div>
+                  <div className="text-sm font-bold text-slate-800">
+                    {displayDepartment}
+                  </div>
+                </div>
+
+                <div className="p-4 bg-slate-50/70 border border-slate-100 rounded-2xl space-y-1">
+                  <div className="flex items-center space-x-2 text-slate-400 text-xs font-semibold uppercase tracking-wider">
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>Official Email / Username</span>
+                  </div>
+                  <div className="text-sm font-semibold text-slate-700 truncate">
+                    {displayEmail}
+                  </div>
+                </div>
+
+                <div className="p-4 bg-slate-50/70 border border-slate-100 rounded-2xl space-y-1">
+                  <div className="flex items-center space-x-2 text-slate-400 text-xs font-semibold uppercase tracking-wider">
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>Standard Shift Timing</span>
+                  </div>
+                  <div className="text-sm font-bold text-emerald-700">
+                    {shiftStart} - Expected Punch In
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Attendance Network Eligibility Badge */}
+            <div className="bg-gradient-to-br from-blue-50/50 to-indigo-50/30 rounded-3xl border border-blue-100/60 p-6 sm:p-7 space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center space-x-3">
+                  <div className="w-10 h-10 rounded-xl bg-blue-100/80 flex items-center justify-center text-blue-700 flex-shrink-0">
+                    <Wifi className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-[#081a30]">
+                      Punch Network Verification
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Live status of your connected network for attendance marking.
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={detectPublicIp}
+                  className="p-2 text-slate-400 hover:text-slate-700 hover:bg-white rounded-xl transition-colors border border-blue-100/60 shadow-xs"
+                  title="Refresh Connection"
+                >
+                  <RefreshCw className={`w-4 h-4 ${isDetectingIp ? 'animate-spin' : ''}`} />
+                </button>
+              </div>
+
+              <div className="p-4 bg-white/90 rounded-2xl border border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="text-xs text-slate-500">Detected Public IP:</div>
+                  <div className="text-sm font-mono font-bold text-slate-900">{detectedIp}</div>
+                </div>
+
+                <div>
+                  {isCurrentIpWhitelisted() || !strictMode ? (
+                    <span className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                      <span>Ready to Punch</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                      <AlertCircle className="w-4 h-4 text-amber-600" />
+                      <span>Connect to Office WiFi</span>
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Change Password Card */}
+          <div className="space-y-8">
+            <form onSubmit={handleUpdatePassword} className="bg-white rounded-3xl border border-slate-100 p-6 sm:p-8 shadow-sm space-y-6">
+              <div className="flex items-center space-x-3.5 pb-6 border-b border-slate-100">
+                <div className="w-11 h-11 rounded-2xl bg-blue-50 border border-blue-100/60 flex items-center justify-center text-blue-600">
+                  <Lock className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-[#081a30] tracking-tight">
+                    Change Password
+                  </h2>
+                  <p className="text-xs text-slate-500 font-medium">
+                    Update your account login password
+                  </p>
+                </div>
+              </div>
+
+              {passwordMsg && (
+                <div className={`p-3.5 rounded-xl text-xs font-semibold flex items-center space-x-2 ${
+                  passwordMsg.type === 'success' 
+                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' 
+                    : 'bg-rose-50 text-rose-800 border border-rose-200'
+                }`}>
+                  {passwordMsg.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0" />
+                  )}
+                  <span>{passwordMsg.text}</span>
+                </div>
+              )}
+
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-2">
+                    Current Password
+                  </label>
+                  <input
+                    type="password"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-slate-800 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#0c2443]/10 focus:border-[#0c2443] transition-all shadow-sm"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-2">
+                    New Password
+                  </label>
+                  <input
+                    type="password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="At least 6 characters"
+                    className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-slate-800 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#0c2443]/10 focus:border-[#0c2443] transition-all shadow-sm"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-2">
+                    Confirm New Password
+                  </label>
+                  <input
+                    type="password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter new password"
+                    className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-slate-800 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#0c2443]/10 focus:border-[#0c2443] transition-all shadow-sm"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-slate-100">
+                <button
+                  type="submit"
+                  disabled={passwordLoading}
+                  className="w-full inline-flex items-center justify-center space-x-2 px-5 py-3.5 bg-slate-900 hover:bg-[#081a30] text-white text-sm font-bold rounded-xl transition-all shadow-sm active:scale-[0.99] disabled:opacity-50"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>{passwordLoading ? 'Updating...' : 'Update Password'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+
+        </div>
+      </div>
+    );
+  }
+
+  // ==========================================
+  // VIEW 2: ADMIN & INCHARGE CONFIGURATION VIEW
+  // ==========================================
   return (
     <div className="w-full space-y-8 pb-12 font-sans antialiased text-slate-800">
       
@@ -403,7 +698,7 @@ export default function Settings() {
                   value={officeIps}
                   onChange={(e) => setOfficeIps(e.target.value)}
                   placeholder="e.g. 182.180.54.21, 39.45.120.10, 127.0.0.1"
-                  className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-slate-800 text-sm font-medium placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0c2443]/10 focus:border-[#0c2443] transition-all shadow-sm"
+                  className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-slate-800 text-sm font-medium placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0c2443]/10 focus:border-[#0c2443] transition-all shadow-sm font-mono"
                 />
               </div>
 
@@ -412,7 +707,7 @@ export default function Settings() {
                 <div className="flex items-center space-x-2 text-slate-500 font-medium">
                   <Globe className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
                   <span>Your current detected IP is:</span>
-                  <span className="font-semibold text-slate-900">{detectedIp}</span>
+                  <span className="font-semibold text-slate-900 font-mono">{detectedIp}</span>
 
                   {isCurrentIpWhitelisted() ? (
                     <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
@@ -537,7 +832,7 @@ export default function Settings() {
               <div className={`p-3.5 rounded-xl text-xs font-semibold flex items-center space-x-2 ${
                 passwordMsg.type === 'success' 
                   ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' 
-                  : 'bg-rose-50 text-rose-800 border border-rose-200'
+                    : 'bg-rose-50 text-rose-800 border border-rose-200'
               }`}>
                 {passwordMsg.type === 'success' ? (
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
@@ -595,10 +890,11 @@ export default function Settings() {
             <div className="pt-4 border-t border-slate-100">
               <button
                 type="submit"
-                className="w-full inline-flex items-center justify-center space-x-2 px-5 py-3.5 bg-slate-900 hover:bg-[#081a30] text-white text-sm font-bold rounded-xl transition-all shadow-sm active:scale-[0.99]"
+                disabled={passwordLoading}
+                className="w-full inline-flex items-center justify-center space-x-2 px-5 py-3.5 bg-slate-900 hover:bg-[#081a30] text-white text-sm font-bold rounded-xl transition-all shadow-sm active:scale-[0.99] disabled:opacity-50"
               >
                 <Save className="w-4 h-4" />
-                <span>Save Profile & Password</span>
+                <span>{passwordLoading ? 'Saving...' : 'Save Profile & Password'}</span>
               </button>
             </div>
 
