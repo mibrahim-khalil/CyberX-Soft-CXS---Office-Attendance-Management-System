@@ -14,6 +14,7 @@ import Users from './pages/UserManagement.jsx';
 import Settings from './pages/Settings.jsx';
 import EmployeePortal from './pages/EmployeePortal.jsx';
 import EmployeeCalendar from './pages/EmployeeCalendar.jsx';
+import Tasks from './pages/Tasks.jsx'; // <-- Added Tasks Page
 
 function Root() {
   const { user, loading } = useAuth();
@@ -80,6 +81,18 @@ export default function App() {
               <ProtectedRoute roles={['admin']}>
                 <Wrap>
                   <Users />
+                </Wrap>
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Unified Work & Task Management Route (Admin + Employee) */}
+          <Route
+            path="/tasks"
+            element={
+              <ProtectedRoute roles={['admin', 'incharge', 'manager', 'employee']}>
+                <Wrap>
+                  <Tasks />
                 </Wrap>
               </ProtectedRoute>
             }

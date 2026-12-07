@@ -14,7 +14,8 @@ import {
   Clock,
   Calendar,
   Menu,
-  X
+  X,
+  ClipboardList
 } from 'lucide-react';
 
 export default function Layout({ children }) {
@@ -29,6 +30,8 @@ export default function Layout({ children }) {
     navigate('/login');
   };
 
+  const userRole = String(user?.role || '').toLowerCase();
+
   const getHeaderInfo = () => {
     const path = location.pathname;
     switch (path) {
@@ -42,6 +45,13 @@ export default function Layout({ children }) {
         return { title: 'Attendance Reports', subtitle: 'Generate, filter, and export staff attendance data' };
       case '/monitoring':
         return { title: 'Live Monitoring', subtitle: 'Real-time office presence and break tracking' };
+      case '/tasks':
+        return {
+          title: userRole === 'admin' ? 'Work & Task Management' : 'My Work & Tasks',
+          subtitle: userRole === 'admin'
+            ? 'Assign tasks, monitor project milestones, and inspect daily staff logs'
+            : 'Track your assigned work, log daily progress, and submit deliverables'
+        };
       case '/users':
         return { title: 'User Management', subtitle: 'Configure system logins and account access roles' };
       case '/settings':
@@ -66,6 +76,7 @@ export default function Layout({ children }) {
       section: 'OPERATIONS',
       items: [
         { label: 'Daily Attendance', path: '/attendance', icon: CalendarCheck },
+        { label: 'Work & Tasks', path: '/tasks', icon: ClipboardList },
         { label: 'Live Monitoring', path: '/monitoring', icon: Eye }
       ]
     },
@@ -89,7 +100,10 @@ export default function Layout({ children }) {
   const inchargeSections = [
     {
       section: 'OPERATIONS',
-      items: [{ label: 'Live Monitoring', path: '/monitoring', icon: Eye }]
+      items: [
+        { label: 'Work & Tasks', path: '/tasks', icon: ClipboardList },
+        { label: 'Live Monitoring', path: '/monitoring', icon: Eye }
+      ]
     },
     {
       section: 'ANALYTICS',
@@ -106,6 +120,7 @@ export default function Layout({ children }) {
       section: 'MY WORKSPACE',
       items: [
         { label: 'Punch Machine', path: '/portal', icon: Clock },
+        { label: 'My Tasks', path: '/tasks', icon: ClipboardList },
         { label: 'My Calendar', path: '/my-calendar', icon: Calendar }
       ]
     },
@@ -115,7 +130,6 @@ export default function Layout({ children }) {
     }
   ];
 
-  const userRole = String(user?.role || '').toLowerCase();
   let navSections = employeeSections;
   if (userRole === 'admin') navSections = adminSections;
   else if (userRole === 'incharge' || userRole === 'manager') navSections = inchargeSections;
