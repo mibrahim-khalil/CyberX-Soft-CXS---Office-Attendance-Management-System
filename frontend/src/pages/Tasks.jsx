@@ -37,6 +37,68 @@ const resolveStaffName = (emp) => {
   return 'Staff Member';
 };
 
+// Component to properly render multiline bullet points and paragraphs
+const FormattedContent = ({ text, clampClass = '', className = '' }) => {
+  if (!text) return null;
+
+  // Clamped previews for cards
+  if (clampClass) {
+    return (
+      <p className={`whitespace-pre-line break-words leading-relaxed ${clampClass} ${className}`}>
+        {text}
+      </p>
+    );
+  }
+
+  // Full formatted view for drawer & details: auto-format bullets and numbers
+  const lines = text.split('\n');
+  const hasBullets = lines.some((l) => /^\s*[-*•]\s+/.test(l) || /^\s*\d+\.\s+/.test(l));
+
+  if (!hasBullets) {
+    return (
+      <p className={`whitespace-pre-line break-words leading-relaxed ${className}`}>
+        {text}
+      </p>
+    );
+  }
+
+  return (
+    <div className={`space-y-1.5 leading-relaxed ${className}`}>
+      {lines.map((line, idx) => {
+        const bulletMatch = line.match(/^\s*[-*•]\s+(.*)/);
+        const numMatch = line.match(/^\s*(\d+)\.\s+(.*)/);
+
+        if (bulletMatch) {
+          return (
+            <div key={idx} className="flex items-start gap-2 pl-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-blue-500 mt-1.5 shrink-0" />
+              <span className="break-words flex-1 text-slate-700">{bulletMatch[1]}</span>
+            </div>
+          );
+        }
+        if (numMatch) {
+          return (
+            <div key={idx} className="flex items-start gap-2 pl-1">
+              <span className="font-bold text-blue-600 text-[11px] shrink-0 min-w-[14px]">
+                {numMatch[1]}.
+              </span>
+              <span className="break-words flex-1 text-slate-700">{numMatch[2]}</span>
+            </div>
+          );
+        }
+        if (!line.trim()) {
+          return <div key={idx} className="h-1.5" />;
+        }
+        return (
+          <p key={idx} className="break-words text-slate-700">
+            {line}
+          </p>
+        );
+      })}
+    </div>
+  );
+};
+
 export default function Tasks() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin' || user?.role === 'incharge' || user?.role === 'manager';
@@ -228,7 +290,11 @@ export default function Tasks() {
   // 3. Admin: Open and Send Request Update Modal
   const handleOpenRequestModal = (task) => {
     setSelectedTask(task);
-    setRequestNote(`Hi ${resolveStaffName(task.assignedTo)}, please provide today's progress report, status of milestones, and mention if you are blocked on anything.`);
+    setRequestNote(
+      `Hi ${resolveStaffName(
+        task.assignedTo
+      )},\n- Please provide your latest progress report.\n- Share if you are facing any blockers.\n- Update deliverable links if available.`
+    );
     setShowRequestModal(true);
   };
 
@@ -521,9 +587,12 @@ export default function Tasks() {
                   </h3>
 
                   {task.description && (
-                    <p className="text-xs text-slate-500 mt-1.5 line-clamp-2 leading-relaxed">
-                      {task.description}
-                    </p>
+                    <div className="mt-1.5">
+                      <FormattedContent
+                        text={task.description}
+                        clampClass="line-clamp-2 text-xs text-slate-500"
+                      />
+                    </div>
                   )}
 
                   <div className="flex items-center gap-2 mt-3 text-[11px] text-slate-500 font-medium">
@@ -546,9 +615,10 @@ export default function Tasks() {
                       <BellRing className="w-3.5 h-3.5 text-amber-600 animate-pulse" />
                       Status Report Requested by Admin
                     </div>
-                    <p className="text-[11px] text-amber-700 italic line-clamp-2 leading-snug">
-                      "{task.lastAdminRequestNote || 'Please update current task status and report any blockers.'}"
-                    </p>
+                    <FormattedContent
+                      text={task.lastAdminRequestNote || 'Please update current task status and report any blockers.'}
+                      clampClass="line-clamp-2 italic text-[11px] text-amber-700"
+                    />
                   </div>
                 )}
 
@@ -590,11 +660,13 @@ export default function Tasks() {
 
                   {/* Last Log Snippet */}
                   {lastLog && (
-                    <div className={`p-2.5 rounded-xl text-[11px] border ${
-                      lastLog.entryType === 'admin_request'
-                        ? 'bg-amber-50/40 border-amber-200 text-amber-900'
-                        : 'bg-blue-50/40 border-blue-100/60 text-slate-700'
-                    }`}>
+                    <div
+                      className={`p-2.5 rounded-xl text-[11px] border ${
+                        lastLog.entryType === 'admin_request'
+                          ? 'bg-amber-50/40 border-amber-200 text-amber-900'
+                          : 'bg-blue-50/40 border-blue-100/60 text-slate-700'
+                      }`}
+                    >
                       <div className="flex items-center justify-between font-medium mb-1">
                         <span className="font-bold flex items-center gap-1 text-[11px]">
                           {lastLog.entryType === 'admin_request' ? (
@@ -616,9 +688,11 @@ export default function Tasks() {
                           })}
                         </span>
                       </div>
-                      <p className="line-clamp-2 leading-relaxed italic">
-                        "{lastLog.note}"
-                      </p>
+                      <FormattedContent
+                        text={lastLog.note}
+                        clampClass="line-clamp-2 italic"
+                        className="text-[11px]"
+                      />
                       {lastLog.workLink && (
                         <a
                           href={lastLog.workLink.startsWith('http') ? lastLog.workLink : `https://${lastLog.workLink}`}
@@ -686,7 +760,9 @@ export default function Tasks() {
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-slate-800">Request Status & Report Update</h3>
-                  <p className="text-xs text-slate-400">Ask {resolveStaffName(selectedTask.assignedTo)} for progress on this task</p>
+                  <p className="text-xs text-slate-400">
+                    Ask {resolveStaffName(selectedTask.assignedTo)} for progress on this task
+                  </p>
                 </div>
               </div>
               <button
@@ -708,19 +784,21 @@ export default function Tasks() {
                   placeholder="Ask for current progress, deliverable status, or blockers..."
                   value={requestNote}
                   onChange={(e) => setRequestNote(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm font-medium border border-slate-200 rounded-xl bg-slate-50/50 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all text-slate-800 resize-none"
+                  className="w-full px-3.5 py-2.5 text-sm font-medium border border-slate-200 rounded-xl bg-slate-50/50 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all text-slate-800 resize-none font-mono text-xs leading-relaxed"
                 />
               </div>
 
               {/* Quick Prompt Buttons */}
               <div>
-                <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">Quick Prompts:</p>
+                <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">
+                  Quick Prompts:
+                </p>
                 <div className="flex flex-wrap gap-2">
                   {[
                     "Please submit today's milestone report.",
-                    "Are you blocked on anything?",
-                    "What percentage is complete so far?",
-                    "Please provide the deliverable link/PR."
+                    'Are you blocked on anything?',
+                    'What percentage is complete so far?',
+                    'Please provide the deliverable link/PR.'
                   ].map((prompt, i) => (
                     <button
                       key={i}
@@ -769,7 +847,9 @@ export default function Tasks() {
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-slate-800">Log Remaining Work / Daily Activity</h3>
-                  <p className="text-xs text-slate-400">Record independent accomplishments when not assigned a project</p>
+                  <p className="text-xs text-slate-400">
+                    Record independent accomplishments when not assigned a project
+                  </p>
                 </div>
               </div>
               <button
@@ -828,14 +908,17 @@ export default function Tasks() {
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
                   Detailed Notes / Accomplishments <span className="text-rose-500">*</span>
+                  <span className="text-[10px] text-slate-400 font-normal ml-2">
+                    (Use - or 1. for bullet lists)
+                  </span>
                 </label>
                 <textarea
-                  rows={3}
+                  rows={4}
                   required
-                  placeholder="Detail what was completed, resolved, or researched today..."
+                  placeholder={`- Fixed navbar responsiveness\n- Resolved MongoDB connection timeouts\n- Updated documentation and API tests`}
                   value={selfForm.workNote}
                   onChange={(e) => setSelfForm({ ...selfForm, workNote: e.target.value })}
-                  className="w-full px-3.5 py-2.5 text-sm font-medium border border-slate-200 rounded-xl bg-slate-50/50 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 transition-all text-slate-800 resize-none"
+                  className="w-full px-3.5 py-2.5 text-sm font-medium border border-slate-200 rounded-xl bg-slate-50/50 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 transition-all text-slate-800 resize-none font-mono text-xs leading-relaxed"
                 />
               </div>
 
@@ -844,7 +927,9 @@ export default function Tasks() {
                   <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
                     Work Progress / Completion (%)
                   </label>
-                  <span className="text-xs font-extrabold text-purple-600">{selfForm.progressPercentage}%</span>
+                  <span className="text-xs font-extrabold text-purple-600">
+                    {selfForm.progressPercentage}%
+                  </span>
                 </div>
                 <input
                   type="range"
@@ -852,7 +937,9 @@ export default function Tasks() {
                   max="100"
                   step="5"
                   value={selfForm.progressPercentage}
-                  onChange={(e) => setSelfForm({ ...selfForm, progressPercentage: Number(e.target.value) })}
+                  onChange={(e) =>
+                    setSelfForm({ ...selfForm, progressPercentage: Number(e.target.value) })
+                  }
                   className="w-full accent-purple-600"
                 />
               </div>
@@ -942,7 +1029,9 @@ export default function Tasks() {
                     className="w-full px-3.5 py-2.5 text-sm font-medium border border-slate-200 rounded-xl bg-slate-50/50 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-slate-800"
                   >
                     <option value="">
-                      {employees.length === 0 ? 'Loading staff...' : `Select Employee (${employees.length} available)`}
+                      {employees.length === 0
+                        ? 'Loading staff...'
+                        : `Select Employee (${employees.length} available)`}
                     </option>
                     {employees.map((emp) => {
                       const staffName = resolveStaffName(emp);
@@ -1002,13 +1091,16 @@ export default function Tasks() {
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
                   Description & Instructions
+                  <span className="text-[10px] text-slate-400 font-normal ml-2">
+                    (Use - or 1. for bullet lists)
+                  </span>
                 </label>
                 <textarea
-                  rows={3}
-                  placeholder="Outline requirements, milestones or acceptance criteria..."
+                  rows={4}
+                  placeholder={`- Deliver initial dashboard wireframes\n- Integrate user profile API\n- Provide test coverage report`}
                   value={createForm.description}
                   onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
-                  className="w-full px-3.5 py-2.5 text-sm font-medium border border-slate-200 rounded-xl bg-slate-50/50 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-slate-800 resize-none"
+                  className="w-full px-3.5 py-2.5 text-sm font-medium border border-slate-200 rounded-xl bg-slate-50/50 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-slate-800 resize-none font-mono text-xs leading-relaxed"
                 />
               </div>
 
@@ -1059,26 +1151,32 @@ export default function Tasks() {
 
             {selectedTask.hasPendingRequest && (
               <div className="p-3 my-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
-                <span className="font-bold flex items-center gap-1 mb-0.5">
+                <span className="font-bold flex items-center gap-1 mb-1">
                   <BellRing className="w-3.5 h-3.5 text-amber-600" />
-                  Admin Request:
+                  Admin Inquiry:
                 </span>
-                <p className="italic leading-snug">"{selectedTask.lastAdminRequestNote}"</p>
+                <FormattedContent
+                  text={selectedTask.lastAdminRequestNote}
+                  className="italic text-amber-800"
+                />
               </div>
             )}
 
             <form onSubmit={handleSubmitWorkLog} className="space-y-4 mt-2">
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                  What did you achieve? <span className="text-rose-500">*</span>
+                  What did you achieve today? <span className="text-rose-500">*</span>
+                  <span className="text-[10px] text-slate-400 font-normal ml-2">
+                    (Use - or 1. for bullet points)
+                  </span>
                 </label>
                 <textarea
-                  rows={3}
+                  rows={4}
                   required
-                  placeholder="Detail the code written, designs created, deliverables prepared..."
+                  placeholder={`- Fixed backend API crash\n- Added validation for form submission\n- Updated client documentation`}
                   value={logForm.note}
                   onChange={(e) => setLogForm({ ...logForm, note: e.target.value })}
-                  className="w-full px-3.5 py-2.5 text-sm font-medium border border-slate-200 rounded-xl bg-slate-50/50 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-slate-800 resize-none"
+                  className="w-full px-3.5 py-2.5 text-sm font-medium border border-slate-200 rounded-xl bg-slate-50/50 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-slate-800 resize-none font-mono text-xs leading-relaxed"
                 />
               </div>
 
@@ -1095,7 +1193,9 @@ export default function Tasks() {
                   max="100"
                   step="5"
                   value={logForm.progressPercentage}
-                  onChange={(e) => setLogForm({ ...logForm, progressPercentage: Number(e.target.value) })}
+                  onChange={(e) =>
+                    setLogForm({ ...logForm, progressPercentage: Number(e.target.value) })
+                  }
                   className="w-full accent-blue-600"
                 />
               </div>
@@ -1168,8 +1268,11 @@ export default function Tasks() {
 
             <div className="p-5 flex-1 overflow-y-auto space-y-6">
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 text-xs">
-                <p className="font-bold text-slate-700 mb-1">Work Description</p>
-                <p className="text-slate-600 leading-relaxed">{selectedTask.description || 'No detailed instructions.'}</p>
+                <p className="font-bold text-slate-700 mb-2">Work Description & Deliverables</p>
+                <FormattedContent
+                  text={selectedTask.description || 'No detailed instructions provided.'}
+                  className="text-slate-600 text-xs"
+                />
               </div>
 
               <div>
@@ -1178,7 +1281,7 @@ export default function Tasks() {
                   Work Logs & Updates ({selectedTask.workLogs?.length || 0})
                 </h4>
 
-                {(!selectedTask.workLogs || selectedTask.workLogs.length === 0) ? (
+                {!selectedTask.workLogs || selectedTask.workLogs.length === 0 ? (
                   <div className="text-center py-8 text-xs text-slate-400">
                     No progress logs yet.
                   </div>
@@ -1192,7 +1295,7 @@ export default function Tasks() {
                           }`}
                         />
                         <div
-                          className={`p-3.5 rounded-xl border shadow-xs space-y-1.5 ${
+                          className={`p-3.5 rounded-xl border shadow-xs space-y-2 ${
                             log.entryType === 'admin_request'
                               ? 'bg-amber-50/50 border-amber-200'
                               : 'bg-white border-slate-100'
@@ -1216,9 +1319,12 @@ export default function Tasks() {
                               })}
                             </span>
                           </div>
-                          <p className="text-xs text-slate-600 leading-relaxed">{log.note}</p>
+
+                          {/* Bullet and multi-line formatted note */}
+                          <FormattedContent text={log.note} className="text-xs text-slate-600" />
+
                           {log.entryType !== 'admin_request' && (
-                            <div className="flex items-center justify-between pt-1 border-t border-slate-50 text-[11px] font-semibold">
+                            <div className="flex items-center justify-between pt-2 border-t border-slate-50 text-[11px] font-semibold">
                               <span className="text-blue-600">Progress: {log.progressPercentage}%</span>
                               {log.workLink && (
                                 <a
