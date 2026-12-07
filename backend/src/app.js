@@ -12,7 +12,8 @@ import reportRoutes from './routes/reportRoutes.js';
 import userRoutes from './routes/userRoutes.js';
 import settingRoutes from './routes/settingRoutes.js';
 import dashboardRoutes from './routes/dashboardRoutes.js';
-import taskRoutes from './routes/taskRoutes.js'; // <-- Added Task Routes
+import taskRoutes from './routes/taskRoutes.js';
+import adminWorkLogRoutes from './routes/adminWorkLogRoutes.js'; // <-- Added Work Oversight Route
 
 const app = express();
 
@@ -48,7 +49,8 @@ app.use('/api/users', userRoutes);
 app.use('/api/settings', settingRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/monitoring', dashboardRoutes);
-app.use('/api/tasks', taskRoutes); // <-- Mounted Task Route
+app.use('/api/tasks', taskRoutes);
+app.use('/api/admin-work-logs', adminWorkLogRoutes); // <-- Mounted Admin Work Oversight Route
 
 // Global error handler
 app.use((err, req, res, next) => {
