@@ -3,7 +3,7 @@ import cors from 'cors';
 import morgan from 'morgan';
 import path from 'path';
 
-// Route imports (with .js extensions for ES Module compatibility)
+// Route imports
 import authRoutes from './routes/authRoutes.js';
 import employeeRoutes from './routes/employeeRoutes.js';
 import attendanceRoutes from './routes/attendanceRoutes.js';
@@ -12,6 +12,7 @@ import reportRoutes from './routes/reportRoutes.js';
 import userRoutes from './routes/userRoutes.js';
 import settingRoutes from './routes/settingRoutes.js';
 import dashboardRoutes from './routes/dashboardRoutes.js';
+import taskRoutes from './routes/taskRoutes.js'; // <-- Added Task Routes
 
 const app = express();
 
@@ -47,6 +48,7 @@ app.use('/api/users', userRoutes);
 app.use('/api/settings', settingRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/monitoring', dashboardRoutes);
+app.use('/api/tasks', taskRoutes); // <-- Mounted Task Route
 
 // Global error handler
 app.use((err, req, res, next) => {
