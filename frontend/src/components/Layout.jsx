@@ -15,7 +15,8 @@ import {
   Calendar,
   Menu,
   X,
-  ClipboardList
+  ClipboardList,
+  ShieldCheck
 } from 'lucide-react';
 
 export default function Layout({ children }) {
@@ -52,6 +53,11 @@ export default function Layout({ children }) {
             ? 'Assign tasks, monitor project milestones, and inspect daily staff logs'
             : 'Track your assigned work, log daily progress, and submit deliverables'
         };
+      case '/admin/work-tracking':
+        return {
+          title: 'Work Oversight Journal',
+          subtitle: 'Confidential staff performance evaluations, work audits, and review records'
+        };
       case '/users':
         return { title: 'User Management', subtitle: 'Configure system logins and account access roles' };
       case '/settings':
@@ -77,6 +83,7 @@ export default function Layout({ children }) {
       items: [
         { label: 'Daily Attendance', path: '/attendance', icon: CalendarCheck },
         { label: 'Work & Tasks', path: '/tasks', icon: ClipboardList },
+        { label: 'Work Oversight', path: '/admin/work-tracking', icon: ShieldCheck },
         { label: 'Live Monitoring', path: '/monitoring', icon: Eye }
       ]
     },
@@ -102,6 +109,7 @@ export default function Layout({ children }) {
       section: 'OPERATIONS',
       items: [
         { label: 'Work & Tasks', path: '/tasks', icon: ClipboardList },
+        { label: 'Work Oversight', path: '/admin/work-tracking', icon: ShieldCheck },
         { label: 'Live Monitoring', path: '/monitoring', icon: Eye }
       ]
     },
