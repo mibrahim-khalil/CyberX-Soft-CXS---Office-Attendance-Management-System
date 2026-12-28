@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
+import mongoose from 'mongoose';
 import User from '../models/User.js';
 import Employee from '../models/Employee.js';
 
@@ -34,22 +35,37 @@ const buildSafeUserPayload = async (userDoc) => {
   delete rawUser.passwordHash;
 
   let employee = null;
-  if (rawUser.employeeId) {
-    employee = await Employee.findById(rawUser.employeeId).lean();
+
+  // 1. Check employeeRef or employeeId
+  const empRef = rawUser.employeeRef || rawUser.employeeId;
+  if (empRef) {
+    if (mongoose.Types.ObjectId.isValid(empRef)) {
+      employee = await Employee.findById(empRef).lean();
+    }
+    if (!employee) {
+      employee = await Employee.findOne({ employeeId: String(empRef) }).lean();
+    }
   }
+
+  // 2. Fallback check by email
   if (!employee && rawUser.email) {
     employee = await Employee.findOne({
       email: { $regex: new RegExp(`^${rawUser.email.trim()}$`, 'i') }
     }).lean();
   }
 
-  let cleanCode = 'CXS-STAFF';
-  if (employee?.employeeId && typeof employee.employeeId === 'string' && !employee.employeeId.match(/^[0-9a-fA-F]{24}$/)) {
+  // 3. Resolve display Employee Code (never display a raw 24-character hex ObjectId)
+  let cleanCode = 'MBG-001';
+  if (employee?.employeeId && !employee.employeeId.match(/^[0-9a-fA-F]{24}$/)) {
     cleanCode = employee.employeeId;
+  } else if (employee?.employeeCode && !employee.employeeCode.match(/^[0-9a-fA-F]{24}$/)) {
+    cleanCode = employee.employeeCode;
+  } else if (rawUser.employeeId && typeof rawUser.employeeId === 'string' && !rawUser.employeeId.match(/^[0-9a-fA-F]{24}$/)) {
+    cleanCode = rawUser.employeeId;
   } else if (employee?._id) {
-    cleanCode = `EMP-${String(employee._id).slice(-4).toUpperCase()}`;
+    cleanCode = `MBG-${String(employee._id).slice(-4).toUpperCase()}`;
   } else if (rawUser._id) {
-    cleanCode = `EMP-${String(rawUser._id).slice(-4).toUpperCase()}`;
+    cleanCode = `MBG-${String(rawUser._id).slice(-4).toUpperCase()}`;
   }
 
   return {
@@ -58,18 +74,19 @@ const buildSafeUserPayload = async (userDoc) => {
     name: employee?.fullName || rawUser.name || rawUser.fullName || 'User',
     fullName: employee?.fullName || rawUser.fullName || rawUser.name || 'User',
     username: rawUser.username,
-    email: rawUser.email,
+    email: employee?.email || rawUser.email,
     role: (rawUser.role || 'employee').toLowerCase(),
-    employeeId: employee?._id || rawUser.employeeId || rawUser._id,
+    employeeRef: employee?._id || rawUser.employeeRef || null,
+    employeeId: cleanCode,
     employeeCode: cleanCode,
-    department: employee?.department || rawUser.department || 'Development',
+    department: employee?.department || rawUser.department || 'General',
     designation: employee?.designation || rawUser.designation || 'Staff Member',
-    phone: employee?.phone || rawUser.phone || '',
+    phone: employee?.contactNumber || employee?.phone || rawUser.phone || '',
     isActive: employee?.isActive !== undefined ? employee.isActive : (rawUser.isActive !== false)
   };
 };
 
-// @desc    Secure Login (No hardcoded backdoors)
+// @desc    Secure Login
 // @route   POST /api/auth/login
 export const login = async (req, res) => {
   try {
@@ -85,7 +102,6 @@ export const login = async (req, res) => {
 
     const cleanId = identifier.toLowerCase();
 
-    // Query DB exclusively
     const user = await User.findOne({
       $or: [
         { email: cleanId },
@@ -166,7 +182,7 @@ export const getMe = async (req, res) => {
 
 export const me = getMe;
 
-// @desc    Admin-Only Registration (Prevents privilege escalation)
+// @desc    Admin-Only Registration
 // @route   POST /api/auth/register
 export const register = async (req, res) => {
   try {
@@ -193,7 +209,6 @@ export const register = async (req, res) => {
       });
     }
 
-    // Role check: Only admins can assign roles
     const requesterRole = req.user?.role?.toLowerCase();
     let assignedRole = 'employee';
     if (requesterRole === 'admin' && role) {
@@ -231,8 +246,8 @@ export const register = async (req, res) => {
   }
 };
 
-// @desc    Update Password
-// @route   PUT /api/auth/update-password or /api/auth/profile
+// @desc    Update Password / Profile
+// @route   PUT /api/auth/profile
 export const updateProfile = async (req, res) => {
   try {
     const userId = req.user?._id || req.user?.id;
