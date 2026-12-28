@@ -12,9 +12,45 @@ import {
   X, 
   AlertCircle, 
   ShieldCheck, 
-  UserCheck 
+  UserCheck,
+  Hash
 } from 'lucide-react';
 import api from '../api/axios.js';
+
+// Central Employee ID Formatter for MediaBuzz Global
+export const formatEmployeeId = (emp, fallbackIndex) => {
+  if (!emp && fallbackIndex === undefined) return 'MBG-001';
+  
+  let raw = typeof emp === 'object' && emp !== null
+    ? (emp.employeeCode || emp.employeeId || emp.code || emp._id || emp.id)
+    : emp;
+
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    if (fallbackIndex !== undefined) {
+      return `MBG-${String(fallbackIndex + 1).padStart(3, '0')}`;
+    }
+    return 'MBG-001';
+  }
+
+  const str = String(raw).trim();
+
+  // If already formatted with standard prefixes
+  if (/^(MBG|CXS|EMP)-/i.test(str)) {
+    return str.replace(/^(CXS|EMP)-/i, 'MBG-').toUpperCase();
+  }
+
+  // If pure numeric (e.g. 1, 2, 14) -> MBG-001, MBG-002, MBG-014
+  if (/^\d+$/.test(str)) {
+    return `MBG-${str.padStart(3, '0')}`;
+  }
+
+  // If 24-character hexadecimal MongoDB ObjectId
+  if (/^[0-9a-fA-F]{24}$/.test(str)) {
+    return `MBG-${str.slice(-4).toUpperCase()}`;
+  }
+
+  return `MBG-${str.toUpperCase()}`;
+};
 
 export default function Employees() {
   const [employees, setEmployees] = useState([]);
@@ -39,6 +75,7 @@ export default function Employees() {
   // Form State
   const [formData, setFormData] = useState({
     fullName: '',
+    employeeCode: '',
     email: '',
     phone: '',
     department: '',
@@ -80,15 +117,22 @@ export default function Employees() {
 
   // Filtered employee list
   const filteredEmployees = useMemo(() => {
-    return employees.filter(emp => {
+    return employees.filter((emp, idx) => {
       const empName = (emp.fullName || emp.name || '').toLowerCase();
       const email = (emp.email || '').toLowerCase();
-      const empId = (emp.employeeId || emp._id || '').toLowerCase();
+      const formattedCode = formatEmployeeId(emp, idx).toLowerCase();
+      const rawId = (emp.employeeId || emp._id || '').toLowerCase();
+      const dept = (emp.department || '').toLowerCase();
       const term = searchTerm.toLowerCase();
 
-      const matchesSearch = empName.includes(term) || email.includes(term) || empId.includes(term);
+      const matchesSearch = 
+        empName.includes(term) || 
+        email.includes(term) || 
+        formattedCode.includes(term) || 
+        rawId.includes(term) ||
+        dept.includes(term);
+
       const matchesDept = selectedDept === 'All' || emp.department === selectedDept;
-      
       const empStatus = emp.status || (emp.isActive !== false ? 'Active' : 'Inactive');
       const matchesStatus = selectedStatus === 'All' || empStatus === selectedStatus;
 
@@ -115,6 +159,7 @@ export default function Employees() {
       const empName = employee.fullName || employee.name || '';
       setFormData({
         fullName: empName,
+        employeeCode: employee.employeeCode || formatEmployeeId(employee),
         email: employee.email || '',
         phone: employee.phone || employee.phoneNumber || '',
         department: employee.department || '',
@@ -126,8 +171,10 @@ export default function Employees() {
       });
     } else {
       setEditingEmployee(null);
+      const nextCode = `MBG-${String(employees.length + 1).padStart(3, '0')}`;
       setFormData({
         fullName: '',
+        employeeCode: nextCode,
         email: '',
         phone: '',
         department: '',
@@ -155,10 +202,13 @@ export default function Employees() {
     setModalLoading(true);
     setModalError(null);
 
-    // Payload containing both naming conventions to guarantee backend compatibility
+    const formattedCode = formatEmployeeId(formData.employeeCode.trim() || formData.fullName);
+
     const payload = {
       fullName: formData.fullName.trim(),
       name: formData.fullName.trim(),
+      employeeCode: formattedCode,
+      employeeId: formattedCode,
       email: formData.email.trim(),
       phone: formData.phone.trim(),
       phoneNumber: formData.phone.trim(),
@@ -199,10 +249,9 @@ export default function Employees() {
     }
   };
 
-  // Helper for generating avatar initials and soft colors
   const getAvatarInfo = (name = '') => {
     const cleanName = name.trim();
-    if (!cleanName) return { initials: 'CX', colorClass: 'bg-slate-100 text-slate-700' };
+    if (!cleanName) return { initials: 'MB', colorClass: 'bg-slate-100 text-slate-700' };
     const parts = cleanName.split(' ');
     const initials = parts.length > 1 
       ? (parts[0][0] + parts[1][0]).toUpperCase() 
@@ -222,7 +271,7 @@ export default function Employees() {
   return (
     <div className="w-full space-y-8 pb-12 font-sans antialiased text-slate-800">
 
-      {/* KPI Stat Cards (Matching SIRA Dashboard Metric Cards) */}
+      {/* KPI Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
         
         {/* Total Staff */}
@@ -312,7 +361,7 @@ export default function Employees() {
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search by name, email, or ID..."
+              placeholder="Search by name, email, ID (e.g. MBG-001)..."
               className="w-full pl-11 pr-4 py-3 bg-slate-50 border border-slate-200/80 rounded-2xl text-slate-800 text-sm font-medium placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0c2443]/10 focus:border-[#0c2443] transition-all"
             />
           </div>
@@ -394,13 +443,14 @@ export default function Employees() {
                   </td>
                 </tr>
               ) : (
-                filteredEmployees.map((emp) => {
+                filteredEmployees.map((emp, idx) => {
                   const empName = emp.fullName || emp.name || 'Staff Member';
+                  const empCode = formatEmployeeId(emp, idx);
                   const { initials, colorClass } = getAvatarInfo(empName);
                   const isActive = (emp.status || (emp.isActive !== false ? 'Active' : 'Inactive')) === 'Active';
 
                   return (
-                    <tr key={emp._id} className="hover:bg-slate-50/60 transition-colors">
+                    <tr key={emp._id || idx} className="hover:bg-slate-50/60 transition-colors">
                       {/* Name & ID */}
                       <td className="py-4 px-5">
                         <div className="flex items-center space-x-3.5">
@@ -411,8 +461,8 @@ export default function Employees() {
                             <div className="font-bold text-slate-900 tracking-tight">
                               {empName}
                             </div>
-                            <div className="text-xs text-slate-400 font-mono">
-                              {emp.employeeId || emp._id.slice(-6).toUpperCase()}
+                            <div className="text-xs text-[#0c2443] font-mono font-semibold">
+                              {empCode}
                             </div>
                           </div>
                         </div>
@@ -506,7 +556,7 @@ export default function Employees() {
             <span className="font-bold text-slate-700">{totalEmployees}</span> employee profiles
           </div>
           <div className="flex items-center space-x-1">
-            <span>CyberX Soft Employee Directory</span>
+            <span>MediaBuzz Global (PVT) LTD — Employee Directory</span>
           </div>
         </div>
 
@@ -528,7 +578,7 @@ export default function Employees() {
                     {editingEmployee ? 'Edit Employee Profile' : 'Add New Employee'}
                   </h3>
                   <p className="text-xs text-slate-400 font-medium">
-                    {editingEmployee ? 'Update staff member information and status.' : 'Register a new team member to your office directory.'}
+                    {editingEmployee ? 'Update staff member information and status.' : 'Register a new team member with an official MBG ID.'}
                   </p>
                 </div>
               </div>
@@ -552,7 +602,7 @@ export default function Employees() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 
                 {/* Full Name */}
-                <div className="sm:col-span-2">
+                <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                     Full Name *
                   </label>
@@ -567,6 +617,25 @@ export default function Employees() {
                   />
                 </div>
 
+                {/* Employee Code / ID */}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Employee Code / ID *
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      name="employeeCode"
+                      value={formData.employeeCode}
+                      onChange={handleInputChange}
+                      placeholder="e.g. MBG-001"
+                      required
+                      className="w-full pl-9 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-slate-800 text-sm font-mono font-bold focus:outline-none focus:ring-2 focus:ring-[#0c2443]/10 focus:border-[#0c2443] transition-all shadow-xs"
+                    />
+                    <Hash className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  </div>
+                </div>
+
                 {/* Email Address */}
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -577,7 +646,7 @@ export default function Employees() {
                     name="email"
                     value={formData.email}
                     onChange={handleInputChange}
-                    placeholder="sarah@cyberxsoft.com"
+                    placeholder="sarah@mediabuzz.com"
                     required
                     className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-slate-800 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#0c2443]/10 focus:border-[#0c2443] transition-all shadow-xs"
                   />
@@ -608,7 +677,7 @@ export default function Employees() {
                     name="department"
                     value={formData.department}
                     onChange={handleInputChange}
-                    placeholder="e.g. Engineering, Design, HR"
+                    placeholder="e.g. Engineering, Design, Media"
                     required
                     className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-slate-800 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#0c2443]/10 focus:border-[#0c2443] transition-all shadow-xs"
                   />
