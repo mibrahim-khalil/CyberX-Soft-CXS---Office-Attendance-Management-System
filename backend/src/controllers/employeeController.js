@@ -52,21 +52,27 @@ export const createEmployee = asyncHandler(async (req, res) => {
     designation,
     department,
     contactNumber,
+    phone,
+    phoneNumber,
     email,
     joiningDate,
     createLogin,
     username,
     password,
+    employeeCode,
+    employeeId: reqEmpId,
+    status,
+    isActive,
   } = req.body;
 
   if (!fullName || !designation) {
     return res.status(400).json({ message: 'Full name and designation are required' });
   }
 
-  // 1. Verify login uniqueness if account creation is requested
-  let cleanUsername = '';
   let cleanEmail = email ? email.toLowerCase().trim() : '';
+  let cleanUsername = '';
 
+  // 1. Verify login uniqueness if account creation is requested
   if (createLogin) {
     if (!username || !password) {
       return res.status(400).json({ message: 'Username and password are required to create a login account' });
@@ -81,41 +87,137 @@ export const createEmployee = asyncHandler(async (req, res) => {
     }
   }
 
-  // 2. Create Employee Profile
-  const employeeId = await genEmpId();
+  // 2. Handle Employee ID (use user-specified or auto-generate)
+  let finalEmpId = (employeeCode || reqEmpId || '').trim();
+  if (finalEmpId) {
+    const existingEmp = await Employee.findOne({ employeeId: finalEmpId });
+    if (existingEmp) {
+      return res.status(400).json({ message: `Employee ID "${finalEmpId}" already exists.` });
+    }
+  } else {
+    finalEmpId = await genEmpId();
+  }
+
+  const finalContact = (contactNumber || phone || phoneNumber || '').trim();
+  const finalActive = typeof isActive === 'boolean' ? isActive : status !== 'Inactive';
+
+  // 3. Create Employee Profile
   const employee = await Employee.create({
-    employeeId,
-    fullName,
-    designation,
-    department: department || '',
-    contactNumber: contactNumber || '',
-    email: cleanEmail || '',
+    employeeId: finalEmpId,
+    fullName: fullName.trim(),
+    designation: designation.trim(),
+    department: (department || '').trim(),
+    contactNumber: finalContact,
+    email: cleanEmail,
     joiningDate: joiningDate || Date.now(),
+    isActive: finalActive,
   });
 
-  // 3. Create Login Account for Phone
+  // 4. Create Login Account for Phone if requested
   let createdUser = null;
   if (createLogin) {
-    const finalEmail = cleanEmail || `${cleanUsername}@office.local`;
+    const finalLoginEmail = cleanEmail || `${cleanUsername}@office.local`;
     createdUser = await User.create({
-      name: fullName,
-      email: finalEmail,
+      name: fullName.trim(),
+      email: finalLoginEmail,
       username: cleanUsername,
       passwordHash: await hashPass(password),
       role: 'employee',
       employeeRef: employee._id,
-      isActive: true,
+      isActive: finalActive,
     });
 
-    await logAct(req.user._id, 'USER_CREATE', cleanUsername, `Created phone login for ${fullName}`);
+    if (req.user?._id) {
+      await logAct(req.user._id, 'USER_CREATE', cleanUsername, `Created phone login for ${fullName}`);
+    }
   }
 
-  await logAct(req.user._id, 'EMP_CREATE', employeeId, `Created employee ${fullName}`);
+  if (req.user?._id) {
+    await logAct(req.user._id, 'EMP_CREATE', finalEmpId, `Created employee ${fullName}`);
+  }
 
   res.status(201).json({
+    success: true,
     employee,
     userAccount: createdUser ? createdUser.toJSON() : null,
   });
+});
+
+// Update Employee Profile
+export const updateEmployee = asyncHandler(async (req, res) => {
+  const {
+    employeeId,
+    employeeCode,
+    fullName,
+    designation,
+    department,
+    contactNumber,
+    phone,
+    phoneNumber,
+    email,
+    joiningDate,
+    status,
+    isActive,
+  } = req.body;
+
+  const targetEmp = await Employee.findById(req.params.id);
+  if (!targetEmp) {
+    return res.status(404).json({ message: 'Employee not found' });
+  }
+
+  // 1. Resolve and validate Employee ID change
+  const newEmpId = (employeeCode || employeeId || '').trim();
+  if (newEmpId && newEmpId !== targetEmp.employeeId) {
+    const existing = await Employee.findOne({
+      employeeId: newEmpId,
+      _id: { $ne: req.params.id },
+    });
+    if (existing) {
+      return res.status(400).json({ message: `Employee ID "${newEmpId}" is already taken.` });
+    }
+    targetEmp.employeeId = newEmpId;
+  }
+
+  // 2. Map other fields
+  if (fullName !== undefined) targetEmp.fullName = fullName.trim();
+  if (designation !== undefined) targetEmp.designation = designation.trim();
+  if (department !== undefined) targetEmp.department = department.trim();
+
+  const finalContact = contactNumber !== undefined ? contactNumber : phone !== undefined ? phone : phoneNumber;
+  if (finalContact !== undefined) targetEmp.contactNumber = String(finalContact).trim();
+
+  if (email !== undefined) targetEmp.email = email.trim().toLowerCase();
+  if (joiningDate !== undefined) targetEmp.joiningDate = joiningDate;
+
+  if (typeof isActive === 'boolean') {
+    targetEmp.isActive = isActive;
+  } else if (status) {
+    targetEmp.isActive = status === 'Active';
+  }
+
+  // 3. Save updated document
+  const updatedEmployee = await targetEmp.save();
+
+  // 4. Synchronize status with linked user account
+  await User.updateMany({ employeeRef: updatedEmployee._id }, { isActive: updatedEmployee.isActive });
+
+  res.json({
+    success: true,
+    data: updatedEmployee,
+  });
+});
+
+// Update Status (Toggle Active/Inactive)
+export const updateStatus = asyncHandler(async (req, res) => {
+  const employee = await Employee.findById(req.params.id);
+  if (!employee) return res.status(404).json({ message: 'Employee not found' });
+
+  employee.isActive = Boolean(req.body.isActive);
+  await employee.save();
+
+  // Also toggle their user login status
+  await User.updateMany({ employeeRef: employee._id }, { isActive: employee.isActive });
+  res.json(employee);
 });
 
 // Create or Reset Login Credentials for an existing employee
@@ -138,7 +240,10 @@ export const setEmployeeCredentials = asyncHandler(async (req, res) => {
     user.passwordHash = await hashPass(password);
     user.isActive = true;
     await user.save();
-    await logAct(req.user._id, 'USER_UPDATE', cleanUsername, `Reset password for ${employee.fullName}`);
+
+    if (req.user?._id) {
+      await logAct(req.user._id, 'USER_UPDATE', cleanUsername, `Reset password for ${employee.fullName}`);
+    }
   } else {
     // Create new login
     const checkDuplicate = await User.findOne({ username: cleanUsername });
@@ -153,29 +258,11 @@ export const setEmployeeCredentials = asyncHandler(async (req, res) => {
       employeeRef: employee._id,
       isActive: true,
     });
-    await logAct(req.user._id, 'USER_CREATE', cleanUsername, `Created mobile login for ${employee.fullName}`);
+
+    if (req.user?._id) {
+      await logAct(req.user._id, 'USER_CREATE', cleanUsername, `Created mobile login for ${employee.fullName}`);
+    }
   }
 
   res.json({ message: `Credentials updated for ${employee.fullName}!`, user: user.toJSON() });
-});
-
-export const updateEmployee = asyncHandler(async (req, res) => {
-  const { employeeId, ...rest } = req.body;
-  const employee = await Employee.findByIdAndUpdate(req.params.id, rest, {
-    new: true,
-    runValidators: true,
-  });
-  if (!employee) return res.status(404).json({ message: 'Employee not found' });
-  res.json(employee);
-});
-
-export const updateStatus = asyncHandler(async (req, res) => {
-  const employee = await Employee.findById(req.params.id);
-  if (!employee) return res.status(404).json({ message: 'Employee not found' });
-  employee.isActive = Boolean(req.body.isActive);
-  await employee.save();
-
-  // Also toggle their user login status
-  await User.updateMany({ employeeRef: employee._id }, { isActive: employee.isActive });
-  res.json(employee);
 });
