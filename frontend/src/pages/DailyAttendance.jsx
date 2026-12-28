@@ -46,35 +46,47 @@ export default function DailyAttendance() {
 
     try {
       const [empRes, attRes] = await Promise.all([
-        api.get('/employees').catch(() => ({ data: { employees: [] } })),
-        api.get(`/attendance?date=${dateStr}`).catch(() => ({ data: { attendance: [] } }))
+        api.get('/employees').catch(() => ({ data: [] })),
+        api.get(`/attendance?date=${dateStr}`).catch(() => ({ data: [] }))
       ]);
 
-      const empList = empRes.data?.employees || empRes.data || [];
-      const attList = attRes.data?.attendance || attRes.data || [];
+      let empList = [];
+      if (Array.isArray(empRes.data)) empList = empRes.data;
+      else if (Array.isArray(empRes.data?.data)) empList = empRes.data.data;
+      else if (Array.isArray(empRes.data?.employees)) empList = empRes.data.employees;
+
+      let attList = [];
+      if (Array.isArray(attRes.data)) attList = attRes.data;
+      else if (Array.isArray(attRes.data?.data)) attList = attRes.data.data;
+      else if (Array.isArray(attRes.data?.attendance)) attList = attRes.data.attendance;
+      else if (Array.isArray(attRes.data?.records)) attList = attRes.data.records;
 
       setEmployees(empList);
 
-      const merged = empList.map((emp) => {
-        const existing = attList.find(
-          (a) =>
-            (typeof a.employeeId === 'object' ? a.employeeId?._id : a.employeeId) ===
-            (emp._id || emp.id)
-        );
+      const merged = empList
+        .filter((emp) => emp.isActive !== false && emp.status !== 'Inactive')
+        .map((emp) => {
+          const empId = emp._id || emp.id;
+          const existing = attList.find((a) => {
+            const attEmpId = typeof a.employeeId === 'object' && a.employeeId !== null
+              ? (a.employeeId._id || a.employeeId.id)
+              : a.employeeId;
+            return String(attEmpId) === String(empId);
+          });
 
-        return {
-          employeeId: emp._id || emp.id,
-          employeeCode: emp.employeeCode || emp.employeeId || 'EMP',
-          fullName: emp.fullName || emp.name,
-          department: emp.department || 'General',
-          designation: emp.designation || 'Staff',
-          checkIn: existing?.checkIn || '',
-          checkOut: existing?.checkOut || '',
-          status: existing?.status || 'Present',
-          absenceReason: existing?.absenceReason || 'None',
-          remarks: existing?.remarks || ''
-        };
-      });
+          return {
+            employeeId: empId,
+            employeeCode: emp.employeeCode || emp.employeeId || 'EMP',
+            fullName: emp.fullName || emp.name || 'Staff Member',
+            department: emp.department || 'General',
+            designation: emp.designation || 'Staff',
+            checkIn: existing?.checkIn || '',
+            checkOut: existing?.checkOut || '',
+            status: existing?.status || 'Present',
+            absenceReason: existing?.absenceReason || 'None',
+            remarks: existing?.remarks || ''
+          };
+        });
 
       setRecords(merged);
     } catch (err) {
@@ -163,22 +175,28 @@ export default function DailyAttendance() {
           employeeId: r.employeeId,
           checkIn: r.checkIn,
           checkOut: r.checkOut,
-          status: r.status,
+          status: r.status === 'On Leave' ? 'Leave' : r.status,
           absenceReason: r.absenceReason,
           remarks: r.remarks
         }))
       };
 
-      await api.post('/attendance/bulk', payload).catch(async () => {
+      try {
+        await api.post('/attendance/bulk', payload);
+      } catch (bulkErr) {
+        // Fallback: save one by one if bulk route had an issue
         for (const item of payload.records) {
           await api.post('/attendance', { ...item, date: selectedDate });
         }
-      });
+      }
 
       setStatusMessage({
         type: 'success',
         text: `Attendance for ${selectedDate} saved successfully!`
       });
+
+      // Reload fresh data from database
+      await fetchAttendanceData(selectedDate);
 
       setTimeout(() => setStatusMessage({ type: '', text: '' }), 3000);
     } catch (err) {
@@ -206,7 +224,7 @@ export default function DailyAttendance() {
         <div className="flex items-center gap-2 w-full md:w-auto">
           <button
             onClick={handlePrevDay}
-            className="p-2 border border-slate-200 rounded-xl hover:bg-slate-50 text-slate-600 transition-colors"
+            className="p-2 border border-slate-200 rounded-xl hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer"
             title="Previous Day"
           >
             <ChevronLeft className="w-4 h-4" />
@@ -225,7 +243,7 @@ export default function DailyAttendance() {
 
           <button
             onClick={handleNextDay}
-            className="p-2 border border-slate-200 rounded-xl hover:bg-slate-50 text-slate-600 transition-colors"
+            className="p-2 border border-slate-200 rounded-xl hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer"
             title="Next Day"
           >
             <ChevronRight className="w-4 h-4" />
@@ -360,7 +378,7 @@ export default function DailyAttendance() {
 
                     <td className="py-4 px-6">
                       <select
-                        value={r.status}
+                        value={r.status === 'Leave' ? 'On Leave' : r.status}
                         onChange={(e) => {
                           const val = e.target.value;
                           setRecords((prev) =>
@@ -386,6 +404,7 @@ export default function DailyAttendance() {
                         <option value="Half Day">Half Day</option>
                         <option value="Absent">Absent</option>
                         <option value="On Leave">On Leave</option>
+                        <option value="Official Duty">Official Duty</option>
                         <option value="Holiday">Holiday</option>
                       </select>
                     </td>

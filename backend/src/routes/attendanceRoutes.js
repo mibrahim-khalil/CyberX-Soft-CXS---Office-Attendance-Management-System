@@ -7,7 +7,7 @@ import {
   empHistory,
   createOne,
   bulk,
-  updateOne,
+  updateOne
 } from '../controllers/attendanceController.js';
 
 const router = express.Router();
@@ -18,8 +18,10 @@ router.get('/', list);
 router.get('/daily', daily);
 router.get('/monthly', monthly);
 router.get('/employee/:id', empHistory);
-router.post('/', authorize('admin'), createOne);
+
+// IMPORTANT: /bulk must be placed BEFORE /:id
 router.post('/bulk', authorize('admin'), bulk);
+router.post('/', authorize('admin'), createOne);
 router.put('/:id', authorize('admin'), updateOne);
 
 export default router;
