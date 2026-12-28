@@ -234,7 +234,7 @@ export default function Reports() {
     if (type !== 'employee' || empId) load();
   }, []);
 
-  // Helper for dynamic professional filenames
+  // Helper for dynamic MediaBuzz Global filenames
   const getCleanFileName = (extension) => {
     const selectedEmp = emps.find((e) => e._id === empId);
     const empName = selectedEmp ? selectedEmp.fullName.replace(/\s+/g, '_') : '';
@@ -242,18 +242,18 @@ export default function Reports() {
     const monthName = monthNames[parseInt(month, 10) - 1] || month;
 
     if (type === 'daily') {
-      return `CXS_Daily_Attendance_${date}.${extension}`;
+      return `MBG_Daily_Attendance_${date}.${extension}`;
     }
     if (type === 'range') {
-      return `CXS_Attendance_Report_${range.start}_to_${range.end}${empName ? `_${empName}` : ''}.${extension}`;
+      return `MBG_Attendance_Report_${range.start}_to_${range.end}${empName ? `_${empName}` : ''}.${extension}`;
     }
     if (type === 'monthly') {
-      return `CXS_Monthly_Attendance_${monthName}_${year}${empName ? `_${empName}` : ''}.${extension}`;
+      return `MBG_Monthly_Attendance_${monthName}_${year}${empName ? `_${empName}` : ''}.${extension}`;
     }
     if (type === 'employee') {
-      return `CXS_Staff_Attendance_${empName || 'Staff'}_${todayPKT()}.${extension}`;
+      return `MBG_Staff_Attendance_${empName || 'Staff'}_${todayPKT()}.${extension}`;
     }
-    return `CXS_Attendance_Report_${todayPKT()}.${extension}`;
+    return `MBG_Attendance_Report_${todayPKT()}.${extension}`;
   };
 
   // Styled Excel Export
@@ -264,7 +264,7 @@ export default function Reports() {
     // Title Row
     ws.mergeCells('A1:I1');
     const titleCell = ws.getCell('A1');
-    titleCell.value = 'CYBERX SOFT (PVT) LTD — ATTENDANCE REPORT';
+    titleCell.value = 'MEDIABUZZ GLOBAL (PVT) LTD — ATTENDANCE REPORT';
     titleCell.font = { name: 'Arial', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
     titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF081A30' } };
     titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
@@ -326,13 +326,13 @@ export default function Reports() {
 
   // Styled PDF Export
   const handleExportPdf = () => {
-    const doc = new jsPDF(type === 'monthly' ? 'landscape' : 'landscape');
-    
+    const doc = new jsPDF('landscape');
+
     // Header Branding
     doc.setFontSize(16);
     doc.setTextColor(8, 26, 48);
-    doc.text('CyberX Soft — Attendance Report', 14, 15);
-    
+    doc.text('MediaBuzz Global — Attendance Report', 14, 15);
+
     doc.setFontSize(9);
     doc.setTextColor(100, 116, 139);
     doc.text(`Report Type: ${type.toUpperCase()} • Generated on: ${new Date().toLocaleString()} (PKT)`, 14, 22);
@@ -369,7 +369,7 @@ export default function Reports() {
     doc.save(getCleanFileName('pdf'));
   };
 
-  // Calculation for summary metric stats
+  // Metric stats
   const totalRecords = type === 'monthly' ? monthly.length : daily.length;
   const presentCount = type === 'monthly'
     ? monthly.reduce((acc, m) => acc + (m.p || 0), 0)
@@ -382,12 +382,12 @@ export default function Reports() {
     : daily.reduce((acc, d) => acc + (d.workingHours || 0), 0).toFixed(1);
 
   return (
-    <div className="w-full max-w-full space-y-6">
+    <div className="w-full max-w-full space-y-6 font-['Plus_Jakarta_Sans',sans-serif]">
       {/* Top Filter and Controls Card */}
-      <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/80 shadow-sm no-print">
+      <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/80 shadow-xs no-print">
         <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-100">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-sky-50 text-sky-600 flex items-center justify-center font-bold">
+            <div className="w-8 h-8 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center font-bold">
               <Filter className="w-4 h-4" />
             </div>
             <div>
@@ -427,7 +427,6 @@ export default function Reports() {
 
         {/* Filter Inputs Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
-          {/* Report Type */}
           <div>
             <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
               Report Type
@@ -444,7 +443,6 @@ export default function Reports() {
             </select>
           </div>
 
-          {/* Conditional Date Pickers */}
           {type === 'daily' && (
             <div>
               <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
@@ -517,7 +515,6 @@ export default function Reports() {
             </>
           )}
 
-          {/* Employee Filter */}
           {type !== 'daily' && (
             <div>
               <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
@@ -538,12 +535,11 @@ export default function Reports() {
             </div>
           )}
 
-          {/* Generate Button */}
           <div>
             <button
               onClick={load}
               disabled={loading}
-              className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-sky-600 hover:bg-sky-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition cursor-pointer disabled:opacity-50"
+              className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-[#081a30] hover:bg-[#0c2443] text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
               <span>{loading ? 'Querying...' : 'Generate Report'}</span>
@@ -554,26 +550,26 @@ export default function Reports() {
 
       {/* Summary Metric Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 no-print">
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
+        <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Records</span>
           <div className="text-2xl font-bold text-slate-900 mt-1">{totalRecords}</div>
         </div>
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
+        <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Present</span>
           <div className="text-2xl font-bold text-emerald-600 mt-1">{presentCount}</div>
         </div>
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
+        <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Late Arrivals</span>
           <div className="text-2xl font-bold text-amber-600 mt-1">{lateCount}</div>
         </div>
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
+        <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Productive Hours</span>
           <div className="text-2xl font-bold text-sky-600 mt-1">{totalHours} hrs</div>
         </div>
       </div>
 
       {/* Report Records Table */}
-      <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/80 shadow-sm">
+      <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/80 shadow-xs">
         {type === 'monthly' ? (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs sm:text-sm">
