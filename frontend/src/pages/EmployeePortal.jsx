@@ -13,7 +13,8 @@ import {
   RefreshCw,
   CalendarDays,
   Briefcase,
-  ArrowRight
+  ArrowRight,
+  Palmtree
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api from '../api/axios.js';
@@ -29,7 +30,6 @@ export const formatDisplayId = (emp) => {
   return str;
 };
 
-// Fallback hour calculator for live shift or history row display
 function calcRecordHours(inTime, outTime, breakMins = 0) {
   if (!inTime || !outTime) return 0;
   const parseM = (t) => {
@@ -118,14 +118,12 @@ export default function EmployeePortal() {
     loadPortalData();
   }, []);
 
-  // Compute total working hours accurately (from stats or sum of history records)
   const displayTotalHours = useMemo(() => {
     const statHours = stats.workingHours ?? stats.totalHours ?? stats.totalWorkingHours ?? stats.hours;
     if (statHours !== undefined && statHours !== null && statHours !== '' && !isNaN(Number(statHours))) {
       return Number(statHours).toFixed(1);
     }
 
-    // Fallback: Calculate from attendance history records
     if (Array.isArray(history) && history.length > 0) {
       const total = history.reduce((acc, curr) => {
         let h = curr.workingHours ?? curr.hours;
@@ -140,7 +138,6 @@ export default function EmployeePortal() {
     return '0.0';
   }, [stats, history]);
 
-  // Punch In Handler
   const handlePunchIn = async () => {
     setActionLoading(true);
     try {
@@ -157,7 +154,6 @@ export default function EmployeePortal() {
     }
   };
 
-  // Punch Out Handler
   const handlePunchOut = async () => {
     setActionLoading(true);
     try {
@@ -174,7 +170,6 @@ export default function EmployeePortal() {
     }
   };
 
-  // Start Break Handler
   const handleStartBreak = async () => {
     setActionLoading(true);
     try {
@@ -191,7 +186,6 @@ export default function EmployeePortal() {
     }
   };
 
-  // End Break Handler
   const handleEndBreak = async () => {
     setActionLoading(true);
     try {
@@ -212,11 +206,23 @@ export default function EmployeePortal() {
   const hasCheckedOut = Boolean(attendance?.checkOut);
   const isOnBreak = Boolean(attendance?.isOnBreak);
 
+  // Check today day of week
+  const dayIndex = currentTime.getDay(); // 0 = Sun, 6 = Sat
+  const isWeekendToday = dayIndex === 0 || dayIndex === 6;
+
   let statusLabel = 'Not Checked In Today';
   let statusBadgeClass = 'bg-slate-100 text-slate-600 border-slate-200';
   let statusDotClass = 'bg-slate-400';
 
-  if (hasCheckedOut) {
+  if (attendance?.status === 'Absent') {
+    statusLabel = 'Marked Absent (8h Limit Passed)';
+    statusBadgeClass = 'bg-rose-50 text-rose-700 border-rose-200';
+    statusDotClass = 'bg-rose-500';
+  } else if (attendance?.status === 'Holiday' || (isWeekendToday && !hasCheckedIn)) {
+    statusLabel = '🌴 Weekend / Official Holiday';
+    statusBadgeClass = 'bg-purple-50 text-purple-700 border-purple-200';
+    statusDotClass = 'bg-purple-500';
+  } else if (hasCheckedOut) {
     statusLabel = 'Shift Completed';
     statusBadgeClass = 'bg-indigo-50 text-indigo-700 border-indigo-200';
     statusDotClass = 'bg-indigo-500';
@@ -246,7 +252,6 @@ export default function EmployeePortal() {
 
   const displayCode = formatDisplayId(employee);
 
-  // Live today's productive hours
   const todayWorkingHours = useMemo(() => {
     if (attendance?.workingHours != null && attendance.workingHours > 0) {
       return `${Number(attendance.workingHours).toFixed(2)} hrs`;
@@ -328,7 +333,6 @@ export default function EmployeePortal() {
 
       {/* KPI METRIC CARDS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Days Present */}
         <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Days Present</p>
@@ -340,7 +344,6 @@ export default function EmployeePortal() {
           </div>
         </div>
 
-        {/* Working Hours */}
         <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Working Hours</p>
@@ -352,7 +355,6 @@ export default function EmployeePortal() {
           </div>
         </div>
 
-        {/* On-Time Score */}
         <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">On-Time Score</p>
@@ -364,7 +366,6 @@ export default function EmployeePortal() {
           </div>
         </div>
 
-        {/* Total Break Time */}
         <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Break Time</p>
@@ -381,7 +382,6 @@ export default function EmployeePortal() {
 
       {/* PUNCH TERMINAL & SHIFT TIMELINE */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* PUNCH CLOCK TERMINAL */}
         <div className="lg:col-span-2 bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
@@ -416,7 +416,13 @@ export default function EmployeePortal() {
           </div>
 
           <div className="pt-4 border-t border-slate-100">
-            {!hasCheckedIn ? (
+            {attendance?.status === 'Absent' ? (
+              <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl text-center">
+                <p className="text-xs font-bold text-rose-800">
+                  ⚠️ You were marked Absent because no check-in occurred within 8 hours of shift start.
+                </p>
+              </div>
+            ) : !hasCheckedIn ? (
               <button
                 onClick={handlePunchIn}
                 disabled={actionLoading}
@@ -527,9 +533,7 @@ export default function EmployeePortal() {
 
           <div className="pt-4 border-t border-slate-100 mt-4 flex items-center justify-between">
             <span className="text-xs font-bold text-slate-400 uppercase">Productive Hours</span>
-            <span className="text-lg font-bold text-slate-900">
-              {todayWorkingHours}
-            </span>
+            <span className="text-lg font-bold text-slate-900">{todayWorkingHours}</span>
           </div>
         </div>
       </div>
@@ -597,6 +601,8 @@ export default function EmployeePortal() {
                               ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                               : rec.status === 'Late'
                               ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                              : rec.status === 'Holiday'
+                              ? 'bg-purple-50 text-purple-700 border border-purple-200'
                               : 'bg-rose-50 text-rose-700 border border-rose-200'
                           }`}
                         >
