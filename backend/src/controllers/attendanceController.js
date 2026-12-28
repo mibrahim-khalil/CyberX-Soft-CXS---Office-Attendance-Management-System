@@ -7,15 +7,89 @@ import { logAct } from '../utils/logger.js';
 
 const STATUSES = ['Present', 'Absent', 'Late', 'Half Day', 'Leave', 'On Leave', 'Official Duty', 'Holiday'];
 
-// Safe hours calculator helper
-const safeCalcHours = (inTime, outTime) => {
+/**
+ * Universal Working Hours Calculator
+ * Handles:
+ * - "09:00 AM" / "06:00 PM" (12-hour AM/PM)
+ * - "09:00" / "18:00" (24-hour HH:mm)
+ * - ISO Date strings or Date objects
+ * - Overnight shifts & break deductions
+ */
+export const calculateWorkingHours = (inTime, outTime, breaks = []) => {
+  if (!inTime || !outTime) return 0;
+
   try {
-    if (!inTime || !outTime) return 0;
-    const h = calcHours(inTime, outTime);
-    return isNaN(h) ? 0 : Number(h);
+    const parseToMins = (t) => {
+      if (!t) return null;
+      if (t instanceof Date) return t.getHours() * 60 + t.getMinutes();
+      const s = String(t).trim();
+      if (!s) return null;
+
+      // ISO Timestamp check
+      if (s.includes('T')) {
+        const d = new Date(s);
+        if (!isNaN(d.getTime())) return d.getHours() * 60 + d.getMinutes();
+      }
+
+      // HH:mm or HH:mm AM/PM regex
+      const m = s.match(/^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i);
+      if (m) {
+        let hrs = parseInt(m[1], 10);
+        const mins = parseInt(m[2], 10);
+        const mod = m[3] ? m[3].toUpperCase() : null;
+
+        if (mod === 'PM' && hrs < 12) hrs += 12;
+        if (mod === 'AM' && hrs === 12) hrs = 0;
+
+        return hrs * 60 + mins;
+      }
+      return null;
+    };
+
+    const inM = parseToMins(inTime);
+    const outM = parseToMins(outTime);
+
+    if (inM === null || outM === null) {
+      if (typeof calcHours === 'function') {
+        const h = calcHours(inTime, outTime);
+        return isNaN(h) ? 0 : Number(h);
+      }
+      return 0;
+    }
+
+    let diff = outM - inM;
+    if (diff < 0) diff += 24 * 60; // Overnight shift
+
+    // Subtract recorded breaks if available
+    let breakMins = 0;
+    if (Array.isArray(breaks) && breaks.length > 0) {
+      for (const b of breaks) {
+        if (b.durationMinutes) {
+          breakMins += Number(b.durationMinutes);
+        } else if (b.start && b.end) {
+          const bs = parseToMins(b.start);
+          const be = parseToMins(b.end);
+          if (bs !== null && be !== null) {
+            let bDiff = be - bs;
+            if (bDiff < 0) bDiff += 24 * 60;
+            breakMins += bDiff;
+          }
+        }
+      }
+    }
+
+    const netDiff = Math.max(0, diff - breakMins);
+    return Math.round((netDiff / 60) * 100) / 100;
   } catch {
     return 0;
   }
+};
+
+// Safe hours calculator wrapper
+const safeCalcHours = (inTime, outTime, status = 'Present', breaks = []) => {
+  const zeroStatuses = ['Absent', 'Leave', 'On Leave', 'Holiday'];
+  if (zeroStatuses.includes(status)) return 0;
+  return calculateWorkingHours(inTime, outTime, breaks);
 };
 
 export const list = asyncHandler(async (req, res) => {
@@ -73,22 +147,26 @@ export const createOne = asyncHandler(async (req, res) => {
   const emp = await Employee.findById(employeeId);
   if (!emp) return res.status(404).json({ message: 'Employee not found' });
 
-  const wh = safeCalcHours(checkIn, checkOut);
+  const isOffDay = ['Absent', 'Leave', 'On Leave', 'Holiday'].includes(normalizedStatus);
+  const cleanIn = isOffDay ? '' : checkIn;
+  const cleanOut = isOffDay ? '' : checkOut;
+  const wh = safeCalcHours(cleanIn, cleanOut, normalizedStatus);
 
-  // 🔥 UPSERT: If record exists for this employee & date, UPDATE IT instead of erroring
+  // UPSERT: If record exists for this employee & date, UPDATE IT
   let rec = await Attendance.findOne({ employeeId, dateOnly: date });
   if (rec) {
-    rec.checkIn = checkIn;
-    rec.checkOut = checkOut;
+    rec.checkIn = cleanIn;
+    rec.checkOut = cleanOut;
     rec.status = normalizedStatus;
     rec.absenceReason = absenceReason;
     rec.remarks = remarks;
     rec.workingHours = wh;
+    rec.hours = wh;
     rec.updatedBy = req.user?._id;
     await rec.save();
 
     if (req.user?._id) {
-      await logAct(req.user._id, 'ATT_UPDATE', `${emp.employeeId || emp._id}/${date}`, `Updated ${normalizedStatus}`);
+      await logAct(req.user._id, 'ATT_UPDATE', `${emp.employeeId || emp._id}/${date}`, `Updated ${normalizedStatus} (${wh} hrs)`);
     }
     return res.json(await rec.populate('employeeId'));
   }
@@ -98,22 +176,23 @@ export const createOne = asyncHandler(async (req, res) => {
     employeeId,
     date: toUTCDate(date),
     dateOnly: date,
-    checkIn,
-    checkOut,
+    checkIn: cleanIn,
+    checkOut: cleanOut,
     status: normalizedStatus,
     absenceReason,
     remarks,
     workingHours: wh,
+    hours: wh,
     createdBy: req.user?._id
   });
 
   if (req.user?._id) {
-    await logAct(req.user._id, 'ATT_CREATE', `${emp.employeeId || emp._id}/${date}`, `Marked ${normalizedStatus}`);
+    await logAct(req.user._id, 'ATT_CREATE', `${emp.employeeId || emp._id}/${date}`, `Marked ${normalizedStatus} (${wh} hrs)`);
   }
   res.status(201).json(await rec.populate('employeeId'));
 });
 
-// Bulk Attendance Upsert
+// Bulk Attendance Upsert with automatic working hours
 export const bulk = asyncHandler(async (req, res) => {
   const { date, records } = req.body;
   if (!date || !Array.isArray(records)) {
@@ -131,7 +210,10 @@ export const bulk = asyncHandler(async (req, res) => {
     const emp = await Employee.findById(employeeId);
     if (!emp || emp.isActive === false) continue;
 
-    const wh = safeCalcHours(checkIn, checkOut);
+    const isOffDay = ['Absent', 'Leave', 'On Leave', 'Holiday'].includes(normalizedStatus);
+    const cleanIn = isOffDay ? '' : checkIn;
+    const cleanOut = isOffDay ? '' : checkOut;
+    const wh = safeCalcHours(cleanIn, cleanOut, normalizedStatus);
 
     const doc = await Attendance.findOneAndUpdate(
       { employeeId, dateOnly: date },
@@ -140,12 +222,13 @@ export const bulk = asyncHandler(async (req, res) => {
           employeeId,
           date: toUTCDate(date),
           dateOnly: date,
-          checkIn,
-          checkOut,
+          checkIn: cleanIn,
+          checkOut: cleanOut,
           status: normalizedStatus,
           absenceReason,
           remarks,
           workingHours: wh,
+          hours: wh,
           updatedBy: req.user?._id
         }
       },
@@ -177,12 +260,23 @@ export const updateOne = asyncHandler(async (req, res) => {
   if (absenceReason !== undefined) rec.absenceReason = absenceReason;
   if (remarks !== undefined) rec.remarks = remarks;
 
-  rec.workingHours = safeCalcHours(rec.checkIn, rec.checkOut);
+  const isOffDay = ['Absent', 'Leave', 'On Leave', 'Holiday'].includes(rec.status);
+  if (isOffDay) {
+    rec.checkIn = '';
+    rec.checkOut = '';
+    rec.workingHours = 0;
+    rec.hours = 0;
+  } else {
+    const wh = safeCalcHours(rec.checkIn, rec.checkOut, rec.status, rec.breaks);
+    rec.workingHours = wh;
+    rec.hours = wh;
+  }
+
   rec.updatedBy = req.user?._id;
   await rec.save();
 
   if (req.user?._id) {
-    await logAct(req.user._id, 'ATT_UPDATE', `${rec.employeeId?.employeeId}/${rec.dateOnly}`, `Updated to ${rec.status}`);
+    await logAct(req.user._id, 'ATT_UPDATE', `${rec.employeeId?.employeeId}/${rec.dateOnly}`, `Updated to ${rec.status} (${rec.workingHours} hrs)`);
   }
   res.json(rec);
 });

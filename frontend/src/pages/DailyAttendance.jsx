@@ -13,6 +13,36 @@ import {
 } from 'lucide-react';
 import api from '../api/axios.js';
 
+/**
+ * Client-side calculation helper for instant feedback in the table
+ */
+function computeLiveHours(checkIn, checkOut, status) {
+  if (['Absent', 'Leave', 'On Leave', 'Holiday'].includes(status)) return 0;
+  if (!checkIn || !checkOut) return 0;
+
+  const parseToMins = (t) => {
+    if (!t) return null;
+    const m = String(t).trim().match(/^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i);
+    if (!m) return null;
+    let hrs = parseInt(m[1], 10);
+    const mins = parseInt(m[2], 10);
+    const mod = m[3] ? m[3].toUpperCase() : null;
+
+    if (mod === 'PM' && hrs < 12) hrs += 12;
+    if (mod === 'AM' && hrs === 12) hrs = 0;
+
+    return hrs * 60 + mins;
+  };
+
+  const inM = parseToMins(checkIn);
+  const outM = parseToMins(checkOut);
+
+  if (inM === null || outM === null) return 0;
+  let diff = outM - inM;
+  if (diff < 0) diff += 24 * 60;
+  return Math.round((diff / 60) * 100) / 100;
+}
+
 export default function DailyAttendance() {
   const [selectedDate, setSelectedDate] = useState(() => {
     const today = new Date();
@@ -25,7 +55,7 @@ export default function DailyAttendance() {
   const [saving, setSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState({ type: '', text: '' });
 
-  // Dedicated Unclipped Time Modal State
+  // Dedicated Time Modal State
   const [timeModal, setTimeModal] = useState({
     isOpen: false,
     empId: null,
@@ -74,15 +104,24 @@ export default function DailyAttendance() {
             return String(attEmpId) === String(empId);
           });
 
+          const currentIn = existing?.checkIn || '';
+          const currentOut = existing?.checkOut || '';
+          const currentStatus = existing?.status || 'Present';
+          const calcHours =
+            existing?.workingHours ??
+            existing?.hours ??
+            computeLiveHours(currentIn, currentOut, currentStatus);
+
           return {
             employeeId: empId,
             employeeCode: emp.employeeCode || emp.employeeId || 'EMP',
             fullName: emp.fullName || emp.name || 'Staff Member',
             department: emp.department || 'General',
             designation: emp.designation || 'Staff',
-            checkIn: existing?.checkIn || '',
-            checkOut: existing?.checkOut || '',
-            status: existing?.status || 'Present',
+            checkIn: currentIn,
+            checkOut: currentOut,
+            status: currentStatus,
+            workingHours: calcHours,
             absenceReason: existing?.absenceReason || 'None',
             remarks: existing?.remarks || ''
           };
@@ -114,11 +153,17 @@ export default function DailyAttendance() {
 
   const handleMarkAllPresent = () => {
     setRecords((prev) =>
-      prev.map((r) => ({
-        ...r,
-        status: 'Present',
-        checkIn: r.checkIn || '09:00 AM'
-      }))
+      prev.map((r) => {
+        const inTime = r.checkIn || '09:00 AM';
+        const outTime = r.checkOut || '06:00 PM';
+        return {
+          ...r,
+          status: 'Present',
+          checkIn: inTime,
+          checkOut: outTime,
+          workingHours: computeLiveHours(inTime, outTime, 'Present')
+        };
+      })
     );
   };
 
@@ -152,9 +197,12 @@ export default function DailyAttendance() {
     setRecords((prev) =>
       prev.map((r) => {
         if (r.employeeId === timeModal.empId) {
+          const newIn = timeModal.field === 'checkIn' ? timeString : r.checkIn;
+          const newOut = timeModal.field === 'checkOut' ? timeString : r.checkOut;
           return {
             ...r,
-            [timeModal.field]: timeString
+            [timeModal.field]: timeString,
+            workingHours: computeLiveHours(newIn, newOut, r.status)
           };
         }
         return r;
@@ -164,6 +212,26 @@ export default function DailyAttendance() {
     setTimeModal((p) => ({ ...p, isOpen: false }));
   };
 
+  const handleStatusChange = (empId, newStatus) => {
+    setRecords((prev) =>
+      prev.map((row) => {
+        if (row.employeeId === empId) {
+          const isOff = ['Absent', 'Leave', 'On Leave', 'Holiday'].includes(newStatus);
+          const inTime = isOff ? '' : row.checkIn;
+          const outTime = isOff ? '' : row.checkOut;
+          return {
+            ...row,
+            status: newStatus,
+            checkIn: inTime,
+            checkOut: outTime,
+            workingHours: isOff ? 0 : computeLiveHours(inTime, outTime, newStatus)
+          };
+        }
+        return row;
+      })
+    );
+  };
+
   const handleSaveAll = async () => {
     setSaving(true);
     setStatusMessage({ type: '', text: '' });
@@ -171,20 +239,27 @@ export default function DailyAttendance() {
     try {
       const payload = {
         date: selectedDate,
-        records: records.map((r) => ({
-          employeeId: r.employeeId,
-          checkIn: r.checkIn,
-          checkOut: r.checkOut,
-          status: r.status === 'On Leave' ? 'Leave' : r.status,
-          absenceReason: r.absenceReason,
-          remarks: r.remarks
-        }))
+        records: records.map((r) => {
+          let normalizedStatus = r.status === 'On Leave' ? 'Leave' : r.status;
+          const isOff = ['Absent', 'Leave', 'On Leave', 'Holiday'].includes(normalizedStatus);
+          const computedH = isOff ? 0 : computeLiveHours(r.checkIn, r.checkOut, normalizedStatus);
+
+          return {
+            employeeId: r.employeeId,
+            checkIn: isOff ? '' : r.checkIn,
+            checkOut: isOff ? '' : r.checkOut,
+            status: normalizedStatus,
+            workingHours: computedH,
+            absenceReason: r.absenceReason,
+            remarks: r.remarks
+          };
+        })
       };
 
       try {
         await api.post('/attendance/bulk', payload);
       } catch (bulkErr) {
-        // Fallback: save one by one if bulk route had an issue
+        // Fallback: save one by one if bulk route encountered an issue
         for (const item of payload.records) {
           await api.post('/attendance', { ...item, date: selectedDate });
         }
@@ -192,13 +267,12 @@ export default function DailyAttendance() {
 
       setStatusMessage({
         type: 'success',
-        text: `Attendance for ${selectedDate} saved successfully!`
+        text: `Attendance for ${selectedDate} saved & hours calculated successfully!`
       });
 
       // Reload fresh data from database
       await fetchAttendanceData(selectedDate);
-
-      setTimeout(() => setStatusMessage({ type: '', text: '' }), 3000);
+      setTimeout(() => setStatusMessage({ type: '', text: '' }), 3500);
     } catch (err) {
       console.error('Error saving attendance:', err);
       setStatusMessage({
@@ -306,151 +380,171 @@ export default function DailyAttendance() {
             <thead className="bg-slate-50/75 border-b border-slate-100 text-xs font-semibold uppercase text-slate-400 tracking-wider">
               <tr>
                 <th className="py-4 px-6 min-w-[200px]">Employee</th>
-                <th className="py-4 px-6 min-w-[150px]">Check In</th>
-                <th className="py-4 px-6 min-w-[150px]">Check Out</th>
-                <th className="py-4 px-6 min-w-[160px]">Status</th>
-                <th className="py-4 px-6 min-w-[170px]">Absence Reason</th>
-                <th className="py-4 px-6 min-w-[200px]">Remarks</th>
+                <th className="py-4 px-6 min-w-[140px]">Check In</th>
+                <th className="py-4 px-6 min-w-[140px]">Check Out</th>
+                <th className="py-4 px-6 min-w-[130px] text-center">Working Hours</th>
+                <th className="py-4 px-6 min-w-[150px]">Status</th>
+                <th className="py-4 px-6 min-w-[160px]">Absence Reason</th>
+                <th className="py-4 px-6 min-w-[180px]">Remarks</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan="6" className="py-16 text-center text-slate-400">
+                  <td colSpan="7" className="py-16 text-center text-slate-400">
                     <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-slate-400" />
                     Loading daily attendance roster...
                   </td>
                 </tr>
               ) : records.length === 0 ? (
                 <tr>
-                  <td colSpan="6" className="py-16 text-center text-slate-400">
+                  <td colSpan="7" className="py-16 text-center text-slate-400">
                     No active employees registered in staff directory.
                   </td>
                 </tr>
               ) : (
-                records.map((r, idx) => (
-                  <tr key={r.employeeId || idx} className="hover:bg-slate-50/50 transition-colors">
-                    <td className="py-4 px-6">
-                      <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-xl bg-[#081a30] text-white font-bold text-xs flex items-center justify-center shrink-0">
-                          {(r.fullName || 'E').substring(0, 2).toUpperCase()}
+                records.map((r, idx) => {
+                  const isOff = ['Absent', 'Leave', 'On Leave', 'Holiday'].includes(r.status);
+                  const displayHrs = Number(r.workingHours || 0).toFixed(2);
+
+                  return (
+                    <tr key={r.employeeId || idx} className="hover:bg-slate-50/50 transition-colors">
+                      {/* Employee Name & Code */}
+                      <td className="py-4 px-6">
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-xl bg-[#081a30] text-white font-bold text-xs flex items-center justify-center shrink-0">
+                            {(r.fullName || 'E').substring(0, 2).toUpperCase()}
+                          </div>
+                          <div>
+                            <p className="font-semibold text-slate-900 leading-snug">{r.fullName}</p>
+                            <p className="text-xs text-slate-400">{r.employeeCode}</p>
+                          </div>
                         </div>
-                        <div>
-                          <p className="font-semibold text-slate-900 leading-snug">{r.fullName}</p>
-                          <p className="text-xs text-slate-400">{r.employeeCode}</p>
-                        </div>
-                      </div>
-                    </td>
+                      </td>
 
-                    <td className="py-4 px-6">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openTimePicker(r.employeeId, r.fullName, 'checkIn', r.checkIn)
-                        }
-                        className={`w-full max-w-[140px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-between transition-all cursor-pointer ${
-                          r.checkIn
-                            ? 'bg-blue-50/60 border-blue-200 text-blue-900'
-                            : 'bg-slate-50 border-slate-200/80 text-slate-400 hover:border-slate-300'
-                        }`}
-                      >
-                        <span className="font-mono">{r.checkIn || '--:--'}</span>
-                        <Clock className="w-3.5 h-3.5 text-slate-400" />
-                      </button>
-                    </td>
+                      {/* Check In Button */}
+                      <td className="py-4 px-6">
+                        <button
+                          type="button"
+                          disabled={isOff}
+                          onClick={() =>
+                            openTimePicker(r.employeeId, r.fullName, 'checkIn', r.checkIn)
+                          }
+                          className={`w-full max-w-[130px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-between transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                            r.checkIn
+                              ? 'bg-blue-50/60 border-blue-200 text-blue-900'
+                              : 'bg-slate-50 border-slate-200/80 text-slate-400 hover:border-slate-300'
+                          }`}
+                        >
+                          <span className="font-mono">{r.checkIn || '--:--'}</span>
+                          <Clock className="w-3.5 h-3.5 text-slate-400" />
+                        </button>
+                      </td>
 
-                    <td className="py-4 px-6">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openTimePicker(r.employeeId, r.fullName, 'checkOut', r.checkOut)
-                        }
-                        className={`w-full max-w-[140px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-between transition-all cursor-pointer ${
-                          r.checkOut
-                            ? 'bg-indigo-50/60 border-indigo-200 text-indigo-900'
-                            : 'bg-slate-50 border-slate-200/80 text-slate-400 hover:border-slate-300'
-                        }`}
-                      >
-                        <span className="font-mono">{r.checkOut || '--:--'}</span>
-                        <Clock className="w-3.5 h-3.5 text-slate-400" />
-                      </button>
-                    </td>
+                      {/* Check Out Button */}
+                      <td className="py-4 px-6">
+                        <button
+                          type="button"
+                          disabled={isOff}
+                          onClick={() =>
+                            openTimePicker(r.employeeId, r.fullName, 'checkOut', r.checkOut)
+                          }
+                          className={`w-full max-w-[130px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-between transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                            r.checkOut
+                              ? 'bg-indigo-50/60 border-indigo-200 text-indigo-900'
+                              : 'bg-slate-50 border-slate-200/80 text-slate-400 hover:border-slate-300'
+                          }`}
+                        >
+                          <span className="font-mono">{r.checkOut || '--:--'}</span>
+                          <Clock className="w-3.5 h-3.5 text-slate-400" />
+                        </button>
+                      </td>
 
-                    <td className="py-4 px-6">
-                      <select
-                        value={r.status === 'Leave' ? 'On Leave' : r.status}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setRecords((prev) =>
-                            prev.map((row) =>
-                              row.employeeId === r.employeeId ? { ...row, status: val } : row
-                            )
-                          );
-                        }}
-                        className={`w-full px-3 py-2 rounded-xl border text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[#081a30]/20 ${
-                          r.status === 'Present'
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : r.status === 'Late'
-                            ? 'bg-amber-50 text-amber-700 border-amber-200'
-                            : r.status === 'Half Day'
-                            ? 'bg-blue-50 text-blue-700 border-blue-200'
-                            : r.status === 'Absent'
-                            ? 'bg-rose-50 text-rose-700 border-rose-200'
-                            : 'bg-purple-50 text-purple-700 border-purple-200'
-                        }`}
-                      >
-                        <option value="Present">Present</option>
-                        <option value="Late">Late</option>
-                        <option value="Half Day">Half Day</option>
-                        <option value="Absent">Absent</option>
-                        <option value="On Leave">On Leave</option>
-                        <option value="Official Duty">Official Duty</option>
-                        <option value="Holiday">Holiday</option>
-                      </select>
-                    </td>
+                      {/* Working Hours Badge */}
+                      <td className="py-4 px-6 text-center">
+                        <span
+                          className={`inline-block px-2.5 py-1 rounded-lg text-xs font-mono font-bold ${
+                            r.workingHours >= 8
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : r.workingHours > 0
+                              ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                              : 'bg-slate-100 text-slate-400 border border-slate-200'
+                          }`}
+                        >
+                          {displayHrs} hrs
+                        </span>
+                      </td>
 
-                    <td className="py-4 px-6">
-                      <select
-                        value={r.absenceReason}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setRecords((prev) =>
-                            prev.map((row) =>
-                              row.employeeId === r.employeeId
-                                ? { ...row, absenceReason: val }
-                                : row
-                            )
-                          );
-                        }}
-                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200/80 rounded-xl text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#081a30]/20"
-                      >
-                        <option value="None">None / -</option>
-                        <option value="Sick Leave">Sick Leave</option>
-                        <option value="Casual Leave">Casual Leave</option>
-                        <option value="Emergency">Emergency</option>
-                        <option value="Official Duty">Official Duty</option>
-                        <option value="Unannounced">Unannounced</option>
-                      </select>
-                    </td>
+                      {/* Status Dropdown */}
+                      <td className="py-4 px-6">
+                        <select
+                          value={r.status === 'Leave' ? 'On Leave' : r.status}
+                          onChange={(e) => handleStatusChange(r.employeeId, e.target.value)}
+                          className={`w-full px-3 py-2 rounded-xl border text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[#081a30]/20 ${
+                            r.status === 'Present'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : r.status === 'Late'
+                              ? 'bg-amber-50 text-amber-700 border-amber-200'
+                              : r.status === 'Half Day'
+                              ? 'bg-blue-50 text-blue-700 border-blue-200'
+                              : r.status === 'Absent'
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : 'bg-purple-50 text-purple-700 border-purple-200'
+                          }`}
+                        >
+                          <option value="Present">Present</option>
+                          <option value="Late">Late</option>
+                          <option value="Half Day">Half Day</option>
+                          <option value="Absent">Absent</option>
+                          <option value="On Leave">On Leave</option>
+                          <option value="Official Duty">Official Duty</option>
+                          <option value="Holiday">Holiday</option>
+                        </select>
+                      </td>
 
-                    <td className="py-4 px-6">
-                      <input
-                        type="text"
-                        placeholder="Add remarks..."
-                        value={r.remarks}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setRecords((prev) =>
-                            prev.map((row) =>
-                              row.employeeId === r.employeeId ? { ...row, remarks: val } : row
-                            )
-                          );
-                        }}
-                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200/80 rounded-xl text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#081a30]/20"
-                      />
-                    </td>
-                  </tr>
-                ))
+                      {/* Absence Reason */}
+                      <td className="py-4 px-6">
+                        <select
+                          value={r.absenceReason}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setRecords((prev) =>
+                              prev.map((row) =>
+                                row.employeeId === r.employeeId ? { ...row, absenceReason: val } : row
+                              )
+                            );
+                          }}
+                          className="w-full px-3 py-2 bg-slate-50 border border-slate-200/80 rounded-xl text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#081a30]/20"
+                        >
+                          <option value="None">None / -</option>
+                          <option value="Sick Leave">Sick Leave</option>
+                          <option value="Casual Leave">Casual Leave</option>
+                          <option value="Emergency">Emergency</option>
+                          <option value="Official Duty">Official Duty</option>
+                          <option value="Unannounced">Unannounced</option>
+                        </select>
+                      </td>
+
+                      {/* Remarks Input */}
+                      <td className="py-4 px-6">
+                        <input
+                          type="text"
+                          placeholder="Add remarks..."
+                          value={r.remarks}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setRecords((prev) =>
+                              prev.map((row) =>
+                                row.employeeId === r.employeeId ? { ...row, remarks: val } : row
+                              )
+                            );
+                          }}
+                          className="w-full px-3 py-2 bg-slate-50 border border-slate-200/80 rounded-xl text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#081a30]/20"
+                        />
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

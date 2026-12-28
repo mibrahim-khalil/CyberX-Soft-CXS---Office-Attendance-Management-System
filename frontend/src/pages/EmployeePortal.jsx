@@ -29,6 +29,30 @@ export const formatDisplayId = (emp) => {
   return str;
 };
 
+// Fallback hour calculator for live shift or history row display
+function calcRecordHours(inTime, outTime, breakMins = 0) {
+  if (!inTime || !outTime) return 0;
+  const parseM = (t) => {
+    if (!t) return null;
+    const m = String(t).trim().match(/^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i);
+    if (!m) return null;
+    let hrs = parseInt(m[1], 10);
+    const mins = parseInt(m[2], 10);
+    const mod = m[3] ? m[3].toUpperCase() : null;
+    if (mod === 'PM' && hrs < 12) hrs += 12;
+    if (mod === 'AM' && hrs === 12) hrs = 0;
+    return hrs * 60 + mins;
+  };
+
+  const inM = parseM(inTime);
+  const outM = parseM(outTime);
+  if (inM === null || outM === null) return 0;
+  let diff = outM - inM;
+  if (diff < 0) diff += 24 * 60;
+  diff = Math.max(0, diff - (Number(breakMins) || 0));
+  return Math.round((diff / 60) * 100) / 100;
+}
+
 export default function EmployeePortal() {
   const [employee, setEmployee] = useState(null);
   const [attendance, setAttendance] = useState(null);
@@ -104,13 +128,16 @@ export default function EmployeePortal() {
     // Fallback: Calculate from attendance history records
     if (Array.isArray(history) && history.length > 0) {
       const total = history.reduce((acc, curr) => {
-        const h = parseFloat(curr.workingHours || curr.hours || 0);
-        return acc + (isNaN(h) ? 0 : h);
+        let h = curr.workingHours ?? curr.hours;
+        if (h === undefined || h === null || isNaN(Number(h))) {
+          h = calcRecordHours(curr.checkIn, curr.checkOut, curr.totalBreakMinutes);
+        }
+        return acc + (Number(h) || 0);
       }, 0);
-      return total > 0 ? total.toFixed(1) : '0';
+      return total > 0 ? total.toFixed(1) : '0.0';
     }
 
-    return '0';
+    return '0.0';
   }, [stats, history]);
 
   // Punch In Handler
@@ -219,6 +246,18 @@ export default function EmployeePortal() {
 
   const displayCode = formatDisplayId(employee);
 
+  // Live today's productive hours
+  const todayWorkingHours = useMemo(() => {
+    if (attendance?.workingHours != null && attendance.workingHours > 0) {
+      return `${Number(attendance.workingHours).toFixed(2)} hrs`;
+    }
+    if (attendance?.checkIn && attendance?.checkOut) {
+      const calc = calcRecordHours(attendance.checkIn, attendance.checkOut, attendance.totalBreakMinutes);
+      return `${calc.toFixed(2)} hrs`;
+    }
+    return '0.00 hrs';
+  }, [attendance]);
+
   return (
     <div className="w-full space-y-6 pb-12 font-['Plus_Jakarta_Sans',sans-serif]">
       {/* TOAST NOTIFICATION */}
@@ -241,7 +280,7 @@ export default function EmployeePortal() {
         </div>
       )}
 
-      {/* HEADER BANNER: Employee Identity & WiFi Network Status */}
+      {/* HEADER BANNER */}
       <div className="bg-[#081a30] text-white rounded-3xl p-6 shadow-xs border border-slate-800 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <div className="w-14 h-14 rounded-2xl bg-[#0c2443] border border-white/10 flex items-center justify-center font-bold text-lg text-blue-300 shadow-inner">
@@ -489,7 +528,7 @@ export default function EmployeePortal() {
           <div className="pt-4 border-t border-slate-100 mt-4 flex items-center justify-between">
             <span className="text-xs font-bold text-slate-400 uppercase">Productive Hours</span>
             <span className="text-lg font-bold text-slate-900">
-              {attendance?.workingHours ? `${attendance.workingHours} hrs` : '0 hrs'}
+              {todayWorkingHours}
             </span>
           </div>
         </div>
@@ -532,34 +571,41 @@ export default function EmployeePortal() {
                   </td>
                 </tr>
               ) : (
-                history.map((rec) => (
-                  <tr key={rec._id} className="hover:bg-slate-50/50">
-                    <td className="py-3 px-4 font-semibold text-slate-900">
-                      {rec.dateOnly || (rec.date instanceof Date ? rec.date.toISOString().split('T')[0] : String(rec.date).substring(0, 10))}
-                    </td>
-                    <td className="py-3 px-4 font-mono text-xs">{rec.checkIn || '--:--'}</td>
-                    <td className="py-3 px-4 font-mono text-xs">{rec.checkOut || '--:--'}</td>
-                    <td className="py-3 px-4 text-xs">
-                      {rec.totalBreakMinutes ? `${rec.totalBreakMinutes} mins` : '—'}
-                    </td>
-                    <td className="py-3 px-4 font-semibold text-slate-800 text-xs">
-                      {rec.workingHours ? `${rec.workingHours}h` : '—'}
-                    </td>
-                    <td className="py-3 px-4">
-                      <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                          rec.status === 'Present'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : rec.status === 'Late'
-                            ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                            : 'bg-rose-50 text-rose-700 border border-rose-200'
-                        }`}
-                      >
-                        {rec.status}
-                      </span>
-                    </td>
-                  </tr>
-                ))
+                history.map((rec) => {
+                  let recordHrs = rec.workingHours ?? rec.hours;
+                  if (recordHrs === undefined || recordHrs === null || isNaN(Number(recordHrs))) {
+                    recordHrs = calcRecordHours(rec.checkIn, rec.checkOut, rec.totalBreakMinutes);
+                  }
+
+                  return (
+                    <tr key={rec._id} className="hover:bg-slate-50/50">
+                      <td className="py-3 px-4 font-semibold text-slate-900">
+                        {rec.dateOnly || (rec.date instanceof Date ? rec.date.toISOString().split('T')[0] : String(rec.date).substring(0, 10))}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-xs">{rec.checkIn || '--:--'}</td>
+                      <td className="py-3 px-4 font-mono text-xs">{rec.checkOut || '--:--'}</td>
+                      <td className="py-3 px-4 text-xs">
+                        {rec.totalBreakMinutes ? `${rec.totalBreakMinutes} mins` : '—'}
+                      </td>
+                      <td className="py-3 px-4 font-semibold text-slate-800 text-xs">
+                        {Number(recordHrs) > 0 ? `${Number(recordHrs).toFixed(2)}h` : '—'}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                            rec.status === 'Present'
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : rec.status === 'Late'
+                              ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                              : 'bg-rose-50 text-rose-700 border border-rose-200'
+                          }`}
+                        >
+                          {rec.status}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
