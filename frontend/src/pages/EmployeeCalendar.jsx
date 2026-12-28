@@ -100,8 +100,8 @@ export default function EmployeeCalendar() {
   const stats = calendarData.stats || {};
 
   return (
-    <div className="w-full max-w-full space-y-6">
-      <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/80 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="w-full max-w-full space-y-6 font-['Plus_Jakarta_Sans',sans-serif]">
+      <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-lg font-bold text-slate-900 flex items-center gap-2">
             <CalendarDays className="w-5 h-5 text-sky-600" />
@@ -122,7 +122,7 @@ export default function EmployeeCalendar() {
           <div className="flex items-center bg-slate-100/80 rounded-xl p-1 border border-slate-200/60">
             <button
               onClick={handlePrevMonth}
-              className="p-1.5 hover:bg-white rounded-lg text-slate-700 transition shadow-sm cursor-pointer"
+              className="p-1.5 hover:bg-white rounded-lg text-slate-700 transition shadow-xs cursor-pointer"
               title="Previous Month"
             >
               <ChevronLeft className="w-4 h-4" />
@@ -132,7 +132,7 @@ export default function EmployeeCalendar() {
             </span>
             <button
               onClick={handleNextMonth}
-              className="p-1.5 hover:bg-white rounded-lg text-slate-700 transition shadow-sm cursor-pointer"
+              className="p-1.5 hover:bg-white rounded-lg text-slate-700 transition shadow-xs cursor-pointer"
               title="Next Month"
             >
               <ChevronRight className="w-4 h-4" />
@@ -142,26 +142,26 @@ export default function EmployeeCalendar() {
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm">
+        <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Present</span>
           <div className="text-2xl font-bold text-emerald-600 mt-1">{stats.presentDays || 0} <span className="text-xs font-medium text-slate-400">days</span></div>
         </div>
-        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm">
+        <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Late Arrivals</span>
           <div className="text-2xl font-bold text-amber-600 mt-1">{stats.lateDays || 0} <span className="text-xs font-medium text-slate-400">days</span></div>
         </div>
-        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm">
+        <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Leaves / Half</span>
           <div className="text-2xl font-bold text-sky-600 mt-1">{(stats.leaves || 0) + (stats.halfDays || 0)} <span className="text-xs font-medium text-slate-400">days</span></div>
         </div>
-        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm">
+        <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Productive Hours</span>
           <div className="text-2xl font-bold text-slate-900 mt-1">{stats.totalWorkingHours || 0} <span className="text-xs font-medium text-slate-400">hrs</span></div>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-8 bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/80 shadow-sm">
+        <div className="lg:col-span-8 bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/80 shadow-xs">
           <div className="grid grid-cols-7 gap-1 text-center font-bold text-[11px] text-slate-400 uppercase pb-3 border-b border-slate-100">
             <div>Sun</div>
             <div>Mon</div>
@@ -226,7 +226,7 @@ export default function EmployeeCalendar() {
           </div>
         </div>
 
-        <div className="lg:col-span-4 bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/80 shadow-sm">
+        <div className="lg:col-span-4 bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/80 shadow-xs">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
             <h3 className="font-bold text-slate-900 text-sm sm:text-base">Day Activity Details</h3>
             {selectedDayRecord && (
