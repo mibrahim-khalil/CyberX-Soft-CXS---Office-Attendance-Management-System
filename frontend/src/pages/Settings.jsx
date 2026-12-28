@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import api from '../api/axios.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { formatEmployeeId } from './Employees.jsx';
 
 // Custom Modern Time Picker Popover (Matches Plus Jakarta Sans & SIRA UI)
 const ModernTimePicker = ({ value, onChange, label, hint }) => {
@@ -206,13 +207,11 @@ export default function Settings() {
 
   const fetchEmployeeProfile = async () => {
     try {
-      // Fetch full employee details to get live Department and Designation
       const res = await api.get('/auth/me');
       if (res.data?.success && res.data?.data) {
         setProfileData(res.data.data);
       }
     } catch {
-      // Fallback to employees list check if needed
       try {
         const empRes = await api.get('/employees');
         if (empRes.data?.success && Array.isArray(empRes.data?.data)) {
@@ -267,7 +266,7 @@ export default function Settings() {
           return;
         }
       } catch {
-        setDetectedIp('182.188.58.68'); // Safe fallback
+        setDetectedIp('182.188.58.68');
       }
     } finally {
       setIsDetectingIp(false);
@@ -357,25 +356,15 @@ export default function Settings() {
     }
   };
 
-  // Helper to format clean employee code without raw MongoDB _id
-  const getCleanEmployeeCode = () => {
-    const rawCode = profileData?.employeeCode || profileData?.employeeId || user?.employeeCode || user?.employeeId;
-    if (!rawCode) return 'CXS-STAFF';
-    // If it's a 24-character hexadecimal MongoDB ObjectId, format nicely
-    if (typeof rawCode === 'string' && /^[0-9a-fA-F]{24}$/.test(rawCode)) {
-      return `EMP-${rawCode.slice(-4).toUpperCase()}`;
-    }
-    return String(rawCode).toUpperCase();
-  };
-
   // ==========================================
   // VIEW 1: EMPLOYEE ACCOUNT SETTINGS VIEW
   // ==========================================
   if (isEmployee) {
     const displayName = profileData?.fullName || profileData?.name || user?.fullName || user?.name || 'Authorized Employee';
-    const displayDesignation = profileData?.designation || user?.designation || 'Frontend Developer';
-    const displayDepartment = profileData?.department || user?.department || 'Development';
-    const displayEmail = profileData?.email || user?.email || user?.username || 'employee@cyberxsoft';
+    const displayDesignation = profileData?.designation || user?.designation || 'Specialist';
+    const displayDepartment = profileData?.department || user?.department || 'Operations';
+    const displayEmail = profileData?.email || user?.email || user?.username || 'employee@mediabuzz.com';
+    const employeeCodeFormatted = formatEmployeeId(profileData || user);
 
     return (
       <div className="w-full space-y-8 pb-12 font-sans antialiased text-slate-800">
@@ -393,7 +382,7 @@ export default function Settings() {
                     My Account & Employment Profile
                   </h2>
                   <p className="text-xs sm:text-sm text-slate-500 font-medium">
-                    Your official employee credentials and work assignment details.
+                    Your official MediaBuzz Global employee credentials and assignment details.
                   </p>
                 </div>
               </div>
@@ -412,10 +401,10 @@ export default function Settings() {
                 <div className="p-4 bg-slate-50/70 border border-slate-100 rounded-2xl space-y-1">
                   <div className="flex items-center space-x-2 text-slate-400 text-xs font-semibold uppercase tracking-wider">
                     <Shield className="w-3.5 h-3.5" />
-                    <span>Employee Code</span>
+                    <span>Employee Code / ID</span>
                   </div>
                   <div className="text-sm font-bold text-[#0c2443] font-mono">
-                    {getCleanEmployeeCode()}
+                    {employeeCodeFormatted}
                   </div>
                 </div>
 
@@ -832,7 +821,7 @@ export default function Settings() {
               <div className={`p-3.5 rounded-xl text-xs font-semibold flex items-center space-x-2 ${
                 passwordMsg.type === 'success' 
                   ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' 
-                    : 'bg-rose-50 text-rose-800 border border-rose-200'
+                  : 'bg-rose-50 text-rose-800 border border-rose-200'
               }`}>
                 {passwordMsg.type === 'success' ? (
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
@@ -904,7 +893,7 @@ export default function Settings() {
           <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm space-y-4">
             <div className="flex items-center space-x-3">
               <Building2 className="w-5 h-5 text-slate-400" />
-              <div className="text-sm font-bold text-[#081a30]">CyberX Soft (CXS)</div>
+              <div className="text-sm font-bold text-[#081a30]">MediaBuzz Global (PVT) LTD</div>
             </div>
             <div className="space-y-2 text-xs text-slate-500 font-medium">
               <div className="flex justify-between py-1 border-b border-slate-100">
@@ -913,7 +902,7 @@ export default function Settings() {
               </div>
               <div className="flex justify-between py-1 border-b border-slate-100">
                 <span>System Build</span>
-                <span className="font-semibold text-slate-700">CXS-Attendance Portal</span>
+                <span className="font-semibold text-slate-700">MBG-Attendance Portal</span>
               </div>
               <div className="flex justify-between py-1">
                 <span>Security Engine</span>
