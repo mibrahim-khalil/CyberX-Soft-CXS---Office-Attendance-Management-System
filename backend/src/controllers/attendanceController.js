@@ -1,5 +1,6 @@
 import Attendance from '../models/Attendance.js';
 import Employee from '../models/Employee.js';
+import Holiday from '../models/Holiday.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { todayPKT, toUTCDate, monthRange } from '../utils/timezone.js';
 import { calcHours } from '../utils/workingHours.js';
@@ -9,11 +10,6 @@ const STATUSES = ['Present', 'Absent', 'Late', 'Half Day', 'Leave', 'On Leave', 
 
 /**
  * Universal Working Hours Calculator
- * Handles:
- * - "09:00 AM" / "06:00 PM" (12-hour AM/PM)
- * - "09:00" / "18:00" (24-hour HH:mm)
- * - ISO Date strings or Date objects
- * - Overnight shifts & break deductions
  */
 export const calculateWorkingHours = (inTime, outTime, breaks = []) => {
   if (!inTime || !outTime) return 0;
@@ -25,13 +21,11 @@ export const calculateWorkingHours = (inTime, outTime, breaks = []) => {
       const s = String(t).trim();
       if (!s) return null;
 
-      // ISO Timestamp check
       if (s.includes('T')) {
         const d = new Date(s);
         if (!isNaN(d.getTime())) return d.getHours() * 60 + d.getMinutes();
       }
 
-      // HH:mm or HH:mm AM/PM regex
       const m = s.match(/^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i);
       if (m) {
         let hrs = parseInt(m[1], 10);
@@ -60,7 +54,6 @@ export const calculateWorkingHours = (inTime, outTime, breaks = []) => {
     let diff = outM - inM;
     if (diff < 0) diff += 24 * 60; // Overnight shift
 
-    // Subtract recorded breaks if available
     let breakMins = 0;
     if (Array.isArray(breaks) && breaks.length > 0) {
       for (const b of breaks) {
@@ -92,6 +85,90 @@ const safeCalcHours = (inTime, outTime, status = 'Present', breaks = []) => {
   return calculateWorkingHours(inTime, outTime, breaks);
 };
 
+// Check if a date string YYYY-MM-DD falls on Saturday or Sunday
+export const isWeekend = (dateStr) => {
+  if (!dateStr) return false;
+  const d = new Date(dateStr + 'T12:00:00Z');
+  const day = d.getUTCDay();
+  return day === 0 || day === 6; // 0 = Sunday, 6 = Saturday
+};
+
+// Check if date is a holiday or weekend
+export const checkHolidayOrWeekend = async (dateStr) => {
+  if (isWeekend(dateStr)) {
+    return { isOff: true, reason: 'Weekend (Saturday/Sunday)' };
+  }
+  const hol = await Holiday.findOne({ dateOnly: dateStr });
+  if (hol) {
+    return { isOff: true, reason: hol.title };
+  }
+  return { isOff: false, reason: '' };
+};
+
+/**
+ * Auto-Absent Engine
+ * If 8 hours have passed since standard shift start (09:00 AM PKT -> 05:00 PM / 17:00),
+ * mark any unpunched employee on a working day as 'Absent'.
+ */
+export const runAutoAbsentCheck = async (targetDate = null) => {
+  try {
+    const today = targetDate || todayPKT();
+    const offCheck = await checkHolidayOrWeekend(today);
+
+    // If it's Saturday, Sunday or an official Holiday, DO NOT mark absent
+    if (offCheck.isOff) return;
+
+    // Check if current PKT time is 8+ hours after shift start (17:00 onwards) or if checking past date
+    const now = new Date();
+    const isPastDate = today < todayPKT();
+    const isPastCutoffToday = today === todayPKT() && (now.getHours() >= 17 || (now.getHours() === 17 && now.getMinutes() >= 0));
+
+    if (!isPastDate && !isPastCutoffToday) return;
+
+    const activeEmployees = await Employee.find({
+      isActive: true,
+      status: { $ne: 'Inactive' }
+    });
+
+    const existingRecords = await Attendance.find({ dateOnly: today });
+    const punchedMap = new Set(existingRecords.map((r) => r.employeeId.toString()));
+
+    const bulkOps = [];
+    for (const emp of activeEmployees) {
+      const empIdStr = emp._id.toString();
+      if (!punchedMap.has(empIdStr)) {
+        bulkOps.push({
+          updateOne: {
+            filter: { employeeId: emp._id, dateOnly: today },
+            update: {
+              $set: {
+                employeeId: emp._id,
+                date: toUTCDate(today),
+                dateOnly: today,
+                checkIn: '',
+                checkOut: '',
+                status: 'Absent',
+                workingHours: 0,
+                hours: 0,
+                absenceReason: 'Unannounced / No Check-In (8h Limit)',
+                remarks: 'Auto-marked Absent after 8 hours shift cutoff'
+              }
+            },
+            upsert: true
+          }
+        });
+      }
+    }
+
+    if (bulkOps.length > 0) {
+      await Attendance.bulkWrite(bulkOps);
+      console.log(`⏱️ Auto-Absent: Processed ${bulkOps.length} absent records for ${today}`);
+    }
+  } catch (err) {
+    console.error('Error running auto-absent check:', err.message);
+  }
+};
+
 export const list = asyncHandler(async (req, res) => {
   const { date, startDate, endDate, employeeId, status } = req.query;
   const f = {};
@@ -104,9 +181,20 @@ export const list = asyncHandler(async (req, res) => {
 
 export const daily = asyncHandler(async (req, res) => {
   const d = req.query.date || todayPKT();
+
+  // Run auto-absent calculation if working day cutoff passed
+  await runAutoAbsentCheck(d);
+
+  const offStatus = await checkHolidayOrWeekend(d);
+
+  const records = await Attendance.find({ dateOnly: d }).populate('employeeId').sort({ 'employeeId.fullName': 1 });
+
   res.json({
     date: d,
-    records: await Attendance.find({ dateOnly: d }).populate('employeeId').sort({ 'employeeId.fullName': 1 })
+    isWeekend: isWeekend(d),
+    isHoliday: offStatus.isOff,
+    holidayReason: offStatus.reason,
+    records
   });
 });
 
@@ -140,7 +228,6 @@ export const createOne = asyncHandler(async (req, res) => {
     return res.status(400).json({ message: 'employeeId and date are required' });
   }
 
-  // Normalize 'On Leave' -> 'Leave'
   let normalizedStatus = status === 'On Leave' ? 'Leave' : status;
   if (!STATUSES.includes(normalizedStatus)) normalizedStatus = 'Present';
 
@@ -152,7 +239,6 @@ export const createOne = asyncHandler(async (req, res) => {
   const cleanOut = isOffDay ? '' : checkOut;
   const wh = safeCalcHours(cleanIn, cleanOut, normalizedStatus);
 
-  // UPSERT: If record exists for this employee & date, UPDATE IT
   let rec = await Attendance.findOne({ employeeId, dateOnly: date });
   if (rec) {
     rec.checkIn = cleanIn;
@@ -171,7 +257,6 @@ export const createOne = asyncHandler(async (req, res) => {
     return res.json(await rec.populate('employeeId'));
   }
 
-  // If not found, create new
   rec = await Attendance.create({
     employeeId,
     date: toUTCDate(date),
@@ -192,7 +277,7 @@ export const createOne = asyncHandler(async (req, res) => {
   res.status(201).json(await rec.populate('employeeId'));
 });
 
-// Bulk Attendance Upsert with automatic working hours
+// Bulk Attendance Upsert
 export const bulk = asyncHandler(async (req, res) => {
   const { date, records } = req.body;
   if (!date || !Array.isArray(records)) {
