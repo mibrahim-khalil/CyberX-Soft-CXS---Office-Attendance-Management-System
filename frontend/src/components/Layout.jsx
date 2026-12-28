@@ -67,7 +67,7 @@ export default function Layout({ children }) {
       case '/my-calendar':
         return { title: 'My Attendance Calendar', subtitle: 'Browse past attendance history and monthly breakdown' };
       default:
-        return { title: 'Office Attendance', subtitle: 'CyberX Soft Management Console' };
+        return { title: 'Office Attendance', subtitle: 'MediaBuzz Global Management Console' };
     }
   };
 
@@ -178,14 +178,21 @@ export default function Layout({ children }) {
       {/* ================= DESKTOP SIDEBAR ================= */}
       <aside className="hidden lg:flex w-64 bg-[#081a30] text-white flex-col justify-between p-4 border-r border-slate-800 shrink-0 select-none">
         <div className="overflow-y-auto custom-scrollbar pr-1">
-          <div className="flex items-center gap-3 px-2 py-3 mb-6 border-b border-slate-800/80">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-500 to-blue-600 flex items-center justify-center font-black text-white text-xs shadow-md shadow-sky-500/20 shrink-0">
-              CXS
-            </div>
-            <div>
-              <p className="text-sm font-bold tracking-tight text-white leading-none">CyberX Soft</p>
-              <p className="text-[10px] font-semibold text-slate-400 tracking-wider uppercase mt-1">
-                {userRole === 'admin' ? 'ADMIN CONSOLE' : 'ATTENDANCE PORTAL'}
+          {/* Logo Header */}
+          <div className="flex items-center gap-3 px-1 py-3 mb-6 border-b border-slate-800/80">
+            <img
+              src="/logo.png"
+              alt="MediaBuzz Global"
+              className="h-10 w-auto object-contain rounded-lg"
+              onError={(e) => {
+                // Graceful fallback if image is loading
+                e.target.style.display = 'none';
+              }}
+            />
+            <div className="min-w-0">
+              <p className="text-sm font-extrabold tracking-tight text-white leading-tight truncate">MediaBuzz</p>
+              <p className="text-[10px] font-semibold text-slate-400 tracking-wider uppercase mt-0.5">
+                {userRole === 'admin' ? 'ADMIN CONSOLE' : 'STAFF PORTAL'}
               </p>
             </div>
           </div>
@@ -227,11 +234,9 @@ export default function Layout({ children }) {
             <div className="overflow-y-auto custom-scrollbar pr-1">
               <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-800">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-sky-500 to-blue-600 flex items-center justify-center font-bold text-white text-xs">
-                    CXS
-                  </div>
+                  <img src="/logo.png" alt="MediaBuzz Global" className="h-8 w-auto object-contain rounded-md" />
                   <div>
-                    <p className="text-sm font-bold text-white leading-none">CyberX Soft</p>
+                    <p className="text-sm font-bold text-white leading-none">MediaBuzz</p>
                     <p className="text-[10px] text-slate-400 uppercase mt-0.5">Portal</p>
                   </div>
                 </div>
