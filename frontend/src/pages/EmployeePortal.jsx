@@ -8,7 +8,6 @@ import {
   LogIn,
   LogOut,
   Play,
-  Square,
   ShieldCheck,
   ShieldAlert,
   RefreshCw,
@@ -18,6 +17,17 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api from '../api/axios.js';
+
+export const formatDisplayId = (emp) => {
+  if (!emp) return 'MBG-001';
+  let raw = typeof emp === 'object' ? (emp.employeeCode || emp.employeeId || emp.code || emp._id) : emp;
+  if (!raw) return 'MBG-001';
+  const str = String(raw).trim();
+  if (/^[0-9a-fA-F]{24}$/.test(str)) {
+    return `MBG-${str.slice(-4).toUpperCase()}`;
+  }
+  return str;
+};
 
 export default function EmployeePortal() {
   const [employee, setEmployee] = useState(null);
@@ -53,16 +63,19 @@ export default function EmployeePortal() {
 
   const loadPortalData = async () => {
     try {
-      const [statusRes, historyRes] = await Promise.all([
+      const [statusRes, historyRes, meRes] = await Promise.all([
         api.get('/punch/status').catch((err) => ({ data: { error: err.message } })),
-        api.get('/punch/history').catch((err) => ({ data: { error: err.message } }))
+        api.get('/punch/history').catch((err) => ({ data: { error: err.message } })),
+        api.get('/auth/me').catch(() => null)
       ]);
 
       if (statusRes.data?.success) {
-        setEmployee(statusRes.data.employee);
+        setEmployee(statusRes.data.employee || meRes?.data?.data || null);
         setAttendance(statusRes.data.attendance || null);
         setClientIp(statusRes.data.clientIp || '');
         setIsAllowedIp(statusRes.data.isAllowedIp !== false);
+      } else if (meRes?.data?.data) {
+        setEmployee(meRes.data.data);
       }
 
       if (historyRes.data?.success) {
@@ -184,6 +197,8 @@ export default function EmployeePortal() {
     year: 'numeric'
   });
 
+  const displayCode = formatDisplayId(employee);
+
   return (
     <div className="w-full space-y-6 pb-12 font-['Plus_Jakarta_Sans',sans-serif]">
       {/* TOAST NOTIFICATION */}
@@ -220,8 +235,8 @@ export default function EmployeePortal() {
               </span>
             </div>
             <p className="text-xs text-slate-300 mt-0.5">
-              @{employee?.email?.split('@')[0] || 'staff'} • {employee?.designation || 'Staff Member'} • ID:{' '}
-              {employee?.employeeCode || employee?.employeeId || 'EMP-001'}
+              {employee?.email || 'staff@mediabuzz'} • {employee?.designation || 'Staff Member'} • ID:{' '}
+              <span className="font-mono font-bold text-blue-200">{displayCode}</span>
             </p>
           </div>
         </div>
