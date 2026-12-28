@@ -152,7 +152,6 @@ export default function EmployeePortal() {
   const hasCheckedOut = Boolean(attendance?.checkOut);
   const isOnBreak = Boolean(attendance?.isOnBreak);
 
-  // Determine current punch status badge
   let statusLabel = 'Not Checked In Today';
   let statusBadgeClass = 'bg-slate-100 text-slate-600 border-slate-200';
   let statusDotClass = 'bg-slate-400';
@@ -171,7 +170,6 @@ export default function EmployeePortal() {
     statusDotClass = 'bg-emerald-500 animate-pulse';
   }
 
-  // Live Clock String Formatter
   const formattedLiveTime = currentTime.toLocaleTimeString('en-US', {
     hour: '2-digit',
     minute: '2-digit',
@@ -209,9 +207,9 @@ export default function EmployeePortal() {
       )}
 
       {/* HEADER BANNER: Employee Identity & WiFi Network Status */}
-      <div className="bg-[#0b132b] text-white rounded-3xl p-6 shadow-md border border-slate-800 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div className="bg-[#081a30] text-white rounded-3xl p-6 shadow-xs border border-slate-800 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <div className="w-14 h-14 rounded-2xl bg-[#1c2541] border border-white/10 flex items-center justify-center font-bold text-lg text-blue-300 shadow-inner">
+          <div className="w-14 h-14 rounded-2xl bg-[#0c2443] border border-white/10 flex items-center justify-center font-bold text-lg text-blue-300 shadow-inner">
             {(employee?.fullName || employee?.name || 'EM').substring(0, 2).toUpperCase()}
           </div>
           <div>
@@ -223,7 +221,7 @@ export default function EmployeePortal() {
             </div>
             <p className="text-xs text-slate-300 mt-0.5">
               @{employee?.email?.split('@')[0] || 'staff'} • {employee?.designation || 'Staff Member'} • ID:{' '}
-              {employee?.employeeCode || 'EMP-001'}
+              {employee?.employeeCode || employee?.employeeId || 'EMP-001'}
             </p>
           </div>
         </div>
@@ -247,7 +245,7 @@ export default function EmployeePortal() {
           <button
             onClick={loadPortalData}
             title="Refresh Status"
-            className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors"
+            className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
           >
             <RefreshCw className="w-4 h-4" />
           </button>
@@ -256,40 +254,40 @@ export default function EmployeePortal() {
 
       {/* KPI METRIC CARDS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm flex items-center justify-between">
+        <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Days Present</p>
             <h3 className="text-2xl font-bold text-slate-900 mt-1">{stats.presentDays} days</h3>
             <p className="text-xs text-slate-400 mt-0.5">This month's attendance</p>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+          <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center">
             <Calendar className="w-6 h-6" />
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm flex items-center justify-between">
+        <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Working Hours</p>
             <h3 className="text-2xl font-bold text-slate-900 mt-1">{stats.workingHours} hrs</h3>
             <p className="text-xs text-slate-400 mt-0.5">Net productive hours</p>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+          <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
             <Briefcase className="w-6 h-6" />
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm flex items-center justify-between">
+        <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">On-Time Score</p>
             <h3 className="text-2xl font-bold text-slate-900 mt-1">{stats.onTimeRate}%</h3>
             <p className="text-xs text-slate-400 mt-0.5">{stats.lateDays || 0} late arrivals</p>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+          <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
             <CheckCircle2 className="w-6 h-6" />
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm flex items-center justify-between">
+        <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Break Time</p>
             <h3 className="text-2xl font-bold text-slate-900 mt-1">
@@ -297,7 +295,7 @@ export default function EmployeePortal() {
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">Logged break duration</p>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+          <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center">
             <Coffee className="w-6 h-6" />
           </div>
         </div>
@@ -305,8 +303,8 @@ export default function EmployeePortal() {
 
       {/* PUNCH TERMINAL & SHIFT TIMELINE */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* PUNCH CLOCK TERMINAL (2 Columns) */}
-        <div className="lg:col-span-2 bg-white rounded-3xl p-6 sm:p-8 border border-slate-100 shadow-sm flex flex-col justify-between">
+        {/* PUNCH CLOCK TERMINAL */}
+        <div className="lg:col-span-2 bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center gap-2">
@@ -320,7 +318,6 @@ export default function EmployeePortal() {
               </span>
             </div>
 
-            {/* Huge Clock */}
             <div className="text-center py-8">
               <h1 className="text-4xl sm:text-5xl font-extrabold text-slate-900 tracking-tight font-mono">
                 {formattedLiveTime}
@@ -340,13 +337,12 @@ export default function EmployeePortal() {
             </div>
           </div>
 
-          {/* Action Buttons */}
           <div className="pt-4 border-t border-slate-100">
             {!hasCheckedIn ? (
               <button
                 onClick={handlePunchIn}
                 disabled={actionLoading}
-                className="w-full py-4 bg-[#0b132b] hover:bg-[#1c2541] active:scale-[0.99] text-white rounded-2xl font-bold text-base flex items-center justify-center gap-3 transition-all shadow-md disabled:opacity-50"
+                className="w-full py-4 bg-[#081a30] hover:bg-[#0c2443] active:scale-[0.99] text-white rounded-2xl font-bold text-base flex items-center justify-center gap-3 transition-all shadow-xs disabled:opacity-50 cursor-pointer"
               >
                 {actionLoading ? <RefreshCw className="w-5 h-5 animate-spin" /> : <LogIn className="w-5 h-5" />}
                 <span>Punch In (Check In)</span>
@@ -357,7 +353,7 @@ export default function EmployeePortal() {
                   <button
                     onClick={handleEndBreak}
                     disabled={actionLoading}
-                    className="py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-sm"
+                    className="py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-xs cursor-pointer"
                   >
                     <Play className="w-4 h-4" />
                     <span>Resume Work (End Break)</span>
@@ -366,7 +362,7 @@ export default function EmployeePortal() {
                   <button
                     onClick={handleStartBreak}
                     disabled={actionLoading}
-                    className="py-3.5 bg-amber-500 hover:bg-amber-600 text-white rounded-2xl font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-sm"
+                    className="py-3.5 bg-amber-500 hover:bg-amber-600 text-white rounded-2xl font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-xs cursor-pointer"
                   >
                     <Coffee className="w-4 h-4" />
                     <span>Take a Break</span>
@@ -376,7 +372,7 @@ export default function EmployeePortal() {
                 <button
                   onClick={handlePunchOut}
                   disabled={actionLoading}
-                  className="py-3.5 bg-rose-600 hover:bg-rose-700 text-white rounded-2xl font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-sm"
+                  className="py-3.5 bg-rose-600 hover:bg-rose-700 text-white rounded-2xl font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-xs cursor-pointer"
                 >
                   <LogOut className="w-4 h-4" />
                   <span>Punch Out (Check Out)</span>
@@ -392,15 +388,14 @@ export default function EmployeePortal() {
           </div>
         </div>
 
-        {/* TODAY'S SHIFT TIMELINE (1 Column) */}
-        <div className="bg-white rounded-3xl p-6 border border-slate-100 shadow-sm flex flex-col justify-between">
+        {/* TODAY'S SHIFT TIMELINE */}
+        <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs flex flex-col justify-between">
           <div>
             <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2 mb-4">
               <span>Today's Shift Timeline</span>
             </h3>
 
             <div className="space-y-4">
-              {/* Check In Row */}
               <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <div className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 font-bold text-xs flex items-center justify-center">
@@ -415,7 +410,6 @@ export default function EmployeePortal() {
                 </div>
               </div>
 
-              {/* Breaks Row */}
               <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 font-bold text-xs flex items-center justify-center">
@@ -437,7 +431,6 @@ export default function EmployeePortal() {
                 )}
               </div>
 
-              {/* Check Out Row */}
               <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <div className="w-8 h-8 rounded-xl bg-rose-100 text-rose-700 font-bold text-xs flex items-center justify-center">
@@ -464,7 +457,7 @@ export default function EmployeePortal() {
       </div>
 
       {/* RECENT ATTENDANCE HISTORY */}
-      <div className="bg-white rounded-3xl p-6 border border-slate-100 shadow-sm">
+      <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs">
         <div className="flex items-center justify-between mb-4">
           <div>
             <h3 className="font-bold text-slate-900 text-sm">Recent Attendance History</h3>
@@ -472,7 +465,7 @@ export default function EmployeePortal() {
           </div>
           <Link
             to="/calendar"
-            className="text-xs font-semibold text-blue-600 hover:text-blue-800 flex items-center gap-1"
+            className="text-xs font-semibold text-sky-600 hover:text-sky-800 flex items-center gap-1"
           >
             <CalendarDays className="w-4 h-4" />
             <span>Full Calendar View</span>
