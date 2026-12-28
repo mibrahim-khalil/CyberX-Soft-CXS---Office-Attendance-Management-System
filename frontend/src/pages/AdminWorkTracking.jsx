@@ -196,7 +196,7 @@ export default function AdminWorkTracking() {
   };
 
   // ==========================================
-  // 1. CLEAN PDF GENERATION (All or Individual)
+  // 1. REBRANDED PDF GENERATION
   // ==========================================
   const generatePDF = (targetLogs = logs, individualStaff = null) => {
     if (!targetLogs || targetLogs.length === 0) {
@@ -204,7 +204,6 @@ export default function AdminWorkTracking() {
       return;
     }
 
-    // Landscape orientation for clean, readable tabular data
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
 
     const reportScope = individualStaff
@@ -222,18 +221,18 @@ export default function AdminWorkTracking() {
       second: '2-digit'
     });
 
-    // 1. Header Title matching Screenshot 2
+    // Rebranded Header Title: MediaBuzz Global
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(18);
-    doc.setTextColor(15, 23, 42); // slate-900
-    doc.text('CyberX Soft — Work Oversight & Evaluation Report', 14, 15);
+    doc.setTextColor(15, 23, 42);
+    doc.text('MediaBuzz Global — Work Oversight & Evaluation Report', 14, 15);
 
-    // 2. Subtitle info
+    // Subtitle info
     doc.setFontSize(9);
-    doc.setTextColor(100, 116, 139); // slate-500
+    doc.setTextColor(100, 116, 139);
     doc.text(`Report Type: ${reportScope}  •  Generated on: ${timestamp} (PKT)`, 14, 21);
 
-    // 3. Prepare Table Data
+    // Prepare Table Data
     const tableHeaders = [
       ['Emp ID', 'Staff Name', 'Date', 'Task / Milestone', 'Category', 'Hours', 'Rating', 'Work Summary & Deliverables']
     ];
@@ -242,7 +241,6 @@ export default function AdminWorkTracking() {
       const dateStr = new Date(log.date).toISOString().split('T')[0];
       const hoursStr = log.hoursSpent ? `${log.hoursSpent}h` : '0h';
       
-      // Combine work accomplished with any deliverable link
       let summary = log.workAccomplished || '';
       if (log.deliverableLink) {
         summary += `\n[Link: ${log.deliverableLink}]`;
@@ -263,7 +261,7 @@ export default function AdminWorkTracking() {
       ];
     });
 
-    // 4. AutoTable Configuration matching Screenshot 2 exactly
+    // AutoTable Styling
     autoTable(doc, {
       head: tableHeaders,
       body: tableRows,
@@ -273,37 +271,36 @@ export default function AdminWorkTracking() {
         font: 'helvetica',
         fontSize: 8.5,
         cellPadding: 3,
-        textColor: [30, 41, 59], // slate-800
+        textColor: [30, 41, 59],
         valign: 'top',
         overflow: 'linebreak'
       },
       headStyles: {
-        fillColor: [12, 36, 67], // #0c2443 Dark Navy from Screenshot 2
+        fillColor: [12, 36, 67], // #0c2443 Dark Navy
         textColor: [255, 255, 255],
         fontStyle: 'bold',
         fontSize: 8.5,
         halign: 'left'
       },
       alternateRowStyles: {
-        fillColor: [248, 250, 252] // #f8fafc slate-50
+        fillColor: [248, 250, 252]
       },
       columnStyles: {
-        0: { cellWidth: 22 }, // Emp ID
-        1: { cellWidth: 32 }, // Staff Name
-        2: { cellWidth: 22 }, // Date
-        3: { cellWidth: 42, fontStyle: 'bold' }, // Task Title
-        4: { cellWidth: 24 }, // Category
-        5: { cellWidth: 16, halign: 'center' }, // Hours
-        6: { cellWidth: 26 }, // Rating
-        7: { cellWidth: 'auto' } // Work Accomplished
+        0: { cellWidth: 22 },
+        1: { cellWidth: 32 },
+        2: { cellWidth: 22 },
+        3: { cellWidth: 42, fontStyle: 'bold' },
+        4: { cellWidth: 24 },
+        5: { cellWidth: 16, halign: 'center' },
+        6: { cellWidth: 26 },
+        7: { cellWidth: 'auto' }
       },
       didDrawPage: (data) => {
-        // Footer page numbering
         const pageCount = doc.internal.getNumberOfPages();
         doc.setFontSize(8);
         doc.setTextColor(148, 163, 184);
         doc.text(
-          `Page ${data.pageNumber} of ${pageCount} — Confidential Management Journal`,
+          `Page ${data.pageNumber} of ${pageCount} — MediaBuzz Global Confidential Journal`,
           doc.internal.pageSize.width - 14,
           doc.internal.pageSize.height - 8,
           { align: 'right' }
@@ -312,13 +309,12 @@ export default function AdminWorkTracking() {
     });
 
     const filename = individualStaff
-      ? `CyberX_Work_Oversight_${individualStaff.name.replace(/\s+/g, '_')}_${new Date().toISOString().split('T')[0]}.pdf`
-      : `CyberX_Work_Oversight_${new Date().toISOString().split('T')[0]}.pdf`;
+      ? `MediaBuzz_Work_Oversight_${individualStaff.name.replace(/\s+/g, '_')}_${new Date().toISOString().split('T')[0]}.pdf`
+      : `MediaBuzz_Work_Oversight_${new Date().toISOString().split('T')[0]}.pdf`;
 
     doc.save(filename);
   };
 
-  // Helper to trigger individual export for a specific log
   const exportSingleStaffPDF = (log) => {
     const singleStaffLogs = logs.filter(
       (l) => (l.employee?._id || l.employee) === (log.employee?._id || log.employee)
@@ -330,7 +326,7 @@ export default function AdminWorkTracking() {
   };
 
   // ==========================================
-  // 2. EXCEL (.XLSX) EXPORT
+  // 2. REBRANDED EXCEL (.XLSX) EXPORT
   // ==========================================
   const exportExcel = async () => {
     if (!logs.length) {
@@ -355,7 +351,6 @@ export default function AdminWorkTracking() {
       { header: 'Confidential Notes', key: 'notes', width: 35 }
     ];
 
-    // Header Styling
     worksheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
     worksheet.getRow(1).fill = {
       type: 'pattern',
@@ -384,12 +379,11 @@ export default function AdminWorkTracking() {
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `CyberX_Work_Oversight_${new Date().toISOString().split('T')[0]}.xlsx`;
+    a.download = `MediaBuzz_Work_Oversight_${new Date().toISOString().split('T')[0]}.xlsx`;
     a.click();
     window.URL.revokeObjectURL(url);
   };
 
-  // Quick Metrics
   const stats = useMemo(() => {
     const totalEntries = logs.length;
     const totalHours = logs.reduce((acc, l) => acc + (Number(l.hoursSpent) || 0), 0);
