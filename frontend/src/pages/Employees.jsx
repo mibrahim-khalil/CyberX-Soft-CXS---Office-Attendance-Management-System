@@ -17,12 +17,12 @@ import {
 } from 'lucide-react';
 import api from '../api/axios.js';
 
-// Central Employee ID Formatter for MediaBuzz Global
+// Central Employee ID Formatter
 export const formatEmployeeId = (emp, fallbackIndex) => {
   if (!emp && fallbackIndex === undefined) return 'MBG-001';
-  
+
   let raw = typeof emp === 'object' && emp !== null
-    ? (emp.employeeCode || emp.employeeId || emp.code || emp._id || emp.id)
+    ? (emp.employeeId || emp.employeeCode || emp.code || emp._id || emp.id)
     : emp;
 
   if (raw === undefined || raw === null || String(raw).trim() === '') {
@@ -32,24 +32,7 @@ export const formatEmployeeId = (emp, fallbackIndex) => {
     return 'MBG-001';
   }
 
-  const str = String(raw).trim();
-
-  // If already formatted with standard prefixes
-  if (/^(MBG|CXS|EMP)-/i.test(str)) {
-    return str.replace(/^(CXS|EMP)-/i, 'MBG-').toUpperCase();
-  }
-
-  // If pure numeric (e.g. 1, 2, 14) -> MBG-001, MBG-002, MBG-014
-  if (/^\d+$/.test(str)) {
-    return `MBG-${str.padStart(3, '0')}`;
-  }
-
-  // If 24-character hexadecimal MongoDB ObjectId
-  if (/^[0-9a-fA-F]{24}$/.test(str)) {
-    return `MBG-${str.slice(-4).toUpperCase()}`;
-  }
-
-  return `MBG-${str.toUpperCase()}`;
+  return String(raw).trim();
 };
 
 export default function Employees() {
@@ -93,10 +76,12 @@ export default function Employees() {
       setLoading(true);
       setError(null);
       const res = await api.get('/employees');
-      if (res.data && res.data.success) {
-        setEmployees(res.data.data || []);
+      if (res.data && res.data.success && Array.isArray(res.data.data)) {
+        setEmployees(res.data.data);
       } else if (Array.isArray(res.data)) {
         setEmployees(res.data);
+      } else if (Array.isArray(res.data?.data)) {
+        setEmployees(res.data.data);
       }
     } catch (err) {
       console.error('Failed to fetch employees:', err);
@@ -129,7 +114,7 @@ export default function Employees() {
         empName.includes(term) || 
         email.includes(term) || 
         formattedCode.includes(term) || 
-        rawId.includes(term) ||
+        rawId.includes(term) || 
         dept.includes(term);
 
       const matchesDept = selectedDept === 'All' || emp.department === selectedDept;
@@ -159,9 +144,9 @@ export default function Employees() {
       const empName = employee.fullName || employee.name || '';
       setFormData({
         fullName: empName,
-        employeeCode: employee.employeeCode || formatEmployeeId(employee),
+        employeeCode: employee.employeeId || employee.employeeCode || '',
         email: employee.email || '',
-        phone: employee.phone || employee.phoneNumber || '',
+        phone: employee.contactNumber || employee.phone || employee.phoneNumber || '',
         department: employee.department || '',
         designation: employee.designation || '',
         joiningDate: (employee.joiningDate || employee.joinDate)
@@ -202,14 +187,15 @@ export default function Employees() {
     setModalLoading(true);
     setModalError(null);
 
-    const formattedCode = formatEmployeeId(formData.employeeCode.trim() || formData.fullName);
+    const cleanCode = formData.employeeCode.trim();
 
     const payload = {
       fullName: formData.fullName.trim(),
       name: formData.fullName.trim(),
-      employeeCode: formattedCode,
-      employeeId: formattedCode,
+      employeeId: cleanCode,
+      employeeCode: cleanCode,
       email: formData.email.trim(),
+      contactNumber: formData.phone.trim(),
       phone: formData.phone.trim(),
       phoneNumber: formData.phone.trim(),
       department: formData.department.trim(),
@@ -226,7 +212,7 @@ export default function Employees() {
       } else {
         await api.post('/employees', payload);
       }
-      fetchEmployees();
+      await fetchEmployees();
       handleCloseModal();
     } catch (err) {
       setModalError(err.response?.data?.message || err.response?.data?.error || 'Failed to save employee profile.');
@@ -240,7 +226,7 @@ export default function Employees() {
     setIsDeleting(true);
     try {
       await api.delete(`/employees/${deleteConfirmId}`);
-      fetchEmployees();
+      await fetchEmployees();
       setDeleteConfirmId(null);
     } catch (err) {
       alert(err.response?.data?.message || 'Failed to delete employee.');
@@ -361,7 +347,7 @@ export default function Employees() {
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search by name, email, ID (e.g. MBG-001)..."
+              placeholder="Search by name, email, ID..."
               className="w-full pl-11 pr-4 py-3 bg-slate-50 border border-slate-200/80 rounded-2xl text-slate-800 text-sm font-medium placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0c2443]/10 focus:border-[#0c2443] transition-all"
             />
           </div>
@@ -399,7 +385,7 @@ export default function Employees() {
               <ShieldCheck className="absolute right-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
             </div>
 
-            {/* Add Employee Button (SIRA Navy) */}
+            {/* Add Employee Button */}
             <button
               onClick={() => handleOpenModal()}
               className="inline-flex items-center space-x-2 px-5 py-3 bg-[#0c2443] hover:bg-[#081a30] text-white text-xs font-bold rounded-xl transition-all shadow-sm active:scale-95"
@@ -487,10 +473,10 @@ export default function Employees() {
                             <Mail className="w-3.5 h-3.5 text-slate-400" />
                             <span className="truncate max-w-[160px]">{emp.email || '—'}</span>
                           </div>
-                          {(emp.phone || emp.phoneNumber) && (
+                          {(emp.contactNumber || emp.phone || emp.phoneNumber) && (
                             <div className="flex items-center space-x-1.5 text-slate-400 text-[11px]">
                               <Phone className="w-3 h-3" />
-                              <span>{emp.phone || emp.phoneNumber}</span>
+                              <span>{emp.contactNumber || emp.phone || emp.phoneNumber}</span>
                             </div>
                           )}
                         </div>
@@ -628,7 +614,7 @@ export default function Employees() {
                       name="employeeCode"
                       value={formData.employeeCode}
                       onChange={handleInputChange}
-                      placeholder="e.g. MBG-001"
+                      placeholder="e.g. MBG/EMP/0001"
                       required
                       className="w-full pl-9 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-slate-800 text-sm font-mono font-bold focus:outline-none focus:ring-2 focus:ring-[#0c2443]/10 focus:border-[#0c2443] transition-all shadow-xs"
                     />
