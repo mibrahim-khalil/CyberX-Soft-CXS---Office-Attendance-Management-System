@@ -3,8 +3,13 @@ import bcrypt from 'bcryptjs';
 import app from './app.js';
 import { connectDB } from './config/db.js';
 import User from './models/User.js';
+import holidayRoutes from './routes/holidayRoutes.js';
+import { runAutoAbsentCheck } from './controllers/attendanceController.js';
 
 const PORT = process.env.PORT || 5000;
+
+// Mount Holiday Management Routes
+app.use('/api/holidays', holidayRoutes);
 
 // One-time secure admin bootstrap on server startup
 const seedInitialAdmin = async () => {
@@ -39,9 +44,23 @@ const seedInitialAdmin = async () => {
   }
 };
 
+// Periodic Cron Task: Check every 30 minutes for 8h auto-absent cutoff
+const startAutoAbsentScheduler = () => {
+  setInterval(async () => {
+    try {
+      await runAutoAbsentCheck();
+    } catch (e) {
+      console.error('Scheduler error:', e.message);
+    }
+  }, 30 * 60 * 1000); // 30 mins
+};
+
 connectDB()
   .then(async () => {
     await seedInitialAdmin();
+    await runAutoAbsentCheck(); // Run once at boot
+    startAutoAbsentScheduler();
+
     app.listen(PORT, () => console.log(`🚀 Server running securely on port ${PORT}`));
   })
   .catch((err) => {
