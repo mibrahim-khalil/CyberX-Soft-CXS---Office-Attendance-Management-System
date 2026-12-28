@@ -9,8 +9,7 @@ import {
   ChevronRight,
   RefreshCw,
   X,
-  AlertCircle,
-  Filter
+  AlertCircle
 } from 'lucide-react';
 import api from '../api/axios.js';
 
@@ -31,7 +30,7 @@ export default function DailyAttendance() {
     isOpen: false,
     empId: null,
     empName: '',
-    field: 'checkIn', // 'checkIn' or 'checkOut'
+    field: 'checkIn',
     hours: '09',
     minutes: '00',
     period: 'AM'
@@ -41,7 +40,6 @@ export default function DailyAttendance() {
     fetchAttendanceData(selectedDate);
   }, [selectedDate]);
 
-  // Fetch employees and attendance records for selected date
   const fetchAttendanceData = async (dateStr) => {
     setLoading(true);
     setStatusMessage({ type: '', text: '' });
@@ -57,7 +55,6 @@ export default function DailyAttendance() {
 
       setEmployees(empList);
 
-      // Merge records so every employee shows up in the roster
       const merged = empList.map((emp) => {
         const existing = attList.find(
           (a) =>
@@ -67,7 +64,7 @@ export default function DailyAttendance() {
 
         return {
           employeeId: emp._id || emp.id,
-          employeeCode: emp.employeeCode || 'EMP',
+          employeeCode: emp.employeeCode || emp.employeeId || 'EMP',
           fullName: emp.fullName || emp.name,
           department: emp.department || 'General',
           designation: emp.designation || 'Staff',
@@ -87,7 +84,6 @@ export default function DailyAttendance() {
     }
   };
 
-  // Date controls
   const handlePrevDay = () => {
     const d = new Date(selectedDate);
     d.setDate(d.getDate() - 1);
@@ -104,7 +100,6 @@ export default function DailyAttendance() {
     setSelectedDate(new Date().toISOString().split('T')[0]);
   };
 
-  // Quick batch actions
   const handleMarkAllPresent = () => {
     setRecords((prev) =>
       prev.map((r) => ({
@@ -115,7 +110,6 @@ export default function DailyAttendance() {
     );
   };
 
-  // Open Time Modal for Check In or Check Out
   const openTimePicker = (empId, empName, field, currentValue) => {
     let hours = '09';
     let minutes = '00';
@@ -140,7 +134,6 @@ export default function DailyAttendance() {
     });
   };
 
-  // Apply time selection from Modal
   const applyTime = (timeString) => {
     if (!timeModal.empId) return;
 
@@ -159,7 +152,6 @@ export default function DailyAttendance() {
     setTimeModal((p) => ({ ...p, isOpen: false }));
   };
 
-  // Save All Changes
   const handleSaveAll = async () => {
     setSaving(true);
     setStatusMessage({ type: '', text: '' });
@@ -178,7 +170,6 @@ export default function DailyAttendance() {
       };
 
       await api.post('/attendance/bulk', payload).catch(async () => {
-        // Fallback: save one by one if bulk is not defined
         for (const item of payload.records) {
           await api.post('/attendance', { ...item, date: selectedDate });
         }
@@ -201,7 +192,6 @@ export default function DailyAttendance() {
     }
   };
 
-  // Format date display (e.g. "Thursday, Mar 12, 2026")
   const formattedDate = new Date(selectedDate + 'T00:00:00').toLocaleDateString('en-US', {
     weekday: 'short',
     month: 'short',
@@ -212,8 +202,7 @@ export default function DailyAttendance() {
   return (
     <div className="w-full space-y-6 pb-16 font-['Plus_Jakarta_Sans',sans-serif]">
       {/* ACTION BAR: Date Switcher & Action Buttons */}
-      <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-sm flex flex-col md:flex-row items-center justify-between gap-4">
-        {/* Date Selector */}
+      <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-xs flex flex-col md:flex-row items-center justify-between gap-4">
         <div className="flex items-center gap-2 w-full md:w-auto">
           <button
             onClick={handlePrevDay}
@@ -244,17 +233,16 @@ export default function DailyAttendance() {
 
           <button
             onClick={handleToday}
-            className="px-3 py-2 text-xs font-bold border border-slate-200 rounded-xl hover:bg-slate-50 text-slate-700"
+            className="px-3.5 py-2 text-xs font-bold border border-slate-200 rounded-xl hover:bg-slate-50 text-slate-700 cursor-pointer"
           >
             Today
           </button>
         </div>
 
-        {/* Buttons */}
         <div className="flex items-center gap-2.5 w-full md:w-auto justify-end">
           <button
             onClick={handleMarkAllPresent}
-            className="px-4 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-sm font-semibold flex items-center gap-2 transition-all active:scale-95"
+            className="px-4 py-2.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all active:scale-95 cursor-pointer"
           >
             <Users className="w-4 h-4 text-slate-500" />
             <span>Mark All Present</span>
@@ -263,7 +251,7 @@ export default function DailyAttendance() {
           <button
             onClick={handleSaveAll}
             disabled={saving}
-            className="px-5 py-2 bg-[#0b132b] hover:bg-[#1c2541] text-white rounded-xl text-sm font-semibold flex items-center gap-2 transition-all shadow-sm active:scale-95 disabled:opacity-50"
+            className="px-5 py-2.5 bg-[#081a30] hover:bg-[#0c2443] text-white rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all shadow-xs active:scale-95 disabled:opacity-50 cursor-pointer"
           >
             {saving ? (
               <RefreshCw className="w-4 h-4 animate-spin" />
@@ -294,7 +282,7 @@ export default function DailyAttendance() {
       )}
 
       {/* ATTENDANCE ROSTER TABLE */}
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
         <div className="overflow-x-auto min-h-[320px]">
           <table className="w-full text-left text-sm text-slate-600">
             <thead className="bg-slate-50/75 border-b border-slate-100 text-xs font-semibold uppercase text-slate-400 tracking-wider">
@@ -324,10 +312,9 @@ export default function DailyAttendance() {
               ) : (
                 records.map((r, idx) => (
                   <tr key={r.employeeId || idx} className="hover:bg-slate-50/50 transition-colors">
-                    {/* Employee Profile */}
                     <td className="py-4 px-6">
                       <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-xl bg-[#0b132b] text-white font-bold text-xs flex items-center justify-center shrink-0">
+                        <div className="w-9 h-9 rounded-xl bg-[#081a30] text-white font-bold text-xs flex items-center justify-center shrink-0">
                           {(r.fullName || 'E').substring(0, 2).toUpperCase()}
                         </div>
                         <div>
@@ -337,14 +324,13 @@ export default function DailyAttendance() {
                       </div>
                     </td>
 
-                    {/* Check In Button */}
                     <td className="py-4 px-6">
                       <button
                         type="button"
                         onClick={() =>
                           openTimePicker(r.employeeId, r.fullName, 'checkIn', r.checkIn)
                         }
-                        className={`w-full max-w-[140px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-between transition-all ${
+                        className={`w-full max-w-[140px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-between transition-all cursor-pointer ${
                           r.checkIn
                             ? 'bg-blue-50/60 border-blue-200 text-blue-900'
                             : 'bg-slate-50 border-slate-200/80 text-slate-400 hover:border-slate-300'
@@ -355,14 +341,13 @@ export default function DailyAttendance() {
                       </button>
                     </td>
 
-                    {/* Check Out Button */}
                     <td className="py-4 px-6">
                       <button
                         type="button"
                         onClick={() =>
                           openTimePicker(r.employeeId, r.fullName, 'checkOut', r.checkOut)
                         }
-                        className={`w-full max-w-[140px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-between transition-all ${
+                        className={`w-full max-w-[140px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-between transition-all cursor-pointer ${
                           r.checkOut
                             ? 'bg-indigo-50/60 border-indigo-200 text-indigo-900'
                             : 'bg-slate-50 border-slate-200/80 text-slate-400 hover:border-slate-300'
@@ -373,7 +358,6 @@ export default function DailyAttendance() {
                       </button>
                     </td>
 
-                    {/* Attendance Status */}
                     <td className="py-4 px-6">
                       <select
                         value={r.status}
@@ -385,7 +369,7 @@ export default function DailyAttendance() {
                             )
                           );
                         }}
-                        className={`w-full px-3 py-2 rounded-xl border text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[#0b132b]/20 ${
+                        className={`w-full px-3 py-2 rounded-xl border text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[#081a30]/20 ${
                           r.status === 'Present'
                             ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                             : r.status === 'Late'
@@ -406,7 +390,6 @@ export default function DailyAttendance() {
                       </select>
                     </td>
 
-                    {/* Absence Reason */}
                     <td className="py-4 px-6">
                       <select
                         value={r.absenceReason}
@@ -420,7 +403,7 @@ export default function DailyAttendance() {
                             )
                           );
                         }}
-                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200/80 rounded-xl text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0b132b]/20"
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200/80 rounded-xl text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#081a30]/20"
                       >
                         <option value="None">None / -</option>
                         <option value="Sick Leave">Sick Leave</option>
@@ -431,7 +414,6 @@ export default function DailyAttendance() {
                       </select>
                     </td>
 
-                    {/* Remarks Input */}
                     <td className="py-4 px-6">
                       <input
                         type="text"
@@ -445,7 +427,7 @@ export default function DailyAttendance() {
                             )
                           );
                         }}
-                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200/80 rounded-xl text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0b132b]/20"
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200/80 rounded-xl text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#081a30]/20"
                       />
                     </td>
                   </tr>
@@ -460,7 +442,6 @@ export default function DailyAttendance() {
       {timeModal.isOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
           <div className="bg-white rounded-3xl w-full max-w-sm shadow-2xl border border-slate-100 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-            {/* Modal Header */}
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/60">
               <div>
                 <h3 className="font-bold text-slate-900 text-sm">
@@ -470,22 +451,20 @@ export default function DailyAttendance() {
               </div>
               <button
                 onClick={() => setTimeModal((p) => ({ ...p, isOpen: false }))}
-                className="w-8 h-8 rounded-lg hover:bg-slate-200/60 flex items-center justify-center text-slate-400"
+                className="w-8 h-8 rounded-lg hover:bg-slate-200/60 flex items-center justify-center text-slate-400 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="p-6 space-y-5">
-              {/* Hour, Minute, Period Selectors */}
               <div className="flex items-center justify-center gap-3">
-                {/* Hours */}
                 <div className="flex flex-col items-center">
                   <span className="text-[10px] font-bold text-slate-400 uppercase mb-1">Hour</span>
                   <select
                     value={timeModal.hours}
                     onChange={(e) => setTimeModal({ ...timeModal, hours: e.target.value })}
-                    className="w-16 py-2.5 text-center text-lg font-bold bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#0b132b]/20 text-slate-900"
+                    className="w-16 py-2.5 text-center text-lg font-bold bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#081a30]/20 text-slate-900"
                   >
                     {[
                       '01', '02', '03', '04', '05', '06',
@@ -500,13 +479,12 @@ export default function DailyAttendance() {
 
                 <span className="text-xl font-bold text-slate-400 mt-4">:</span>
 
-                {/* Minutes */}
                 <div className="flex flex-col items-center">
                   <span className="text-[10px] font-bold text-slate-400 uppercase mb-1">Minute</span>
                   <select
                     value={timeModal.minutes}
                     onChange={(e) => setTimeModal({ ...timeModal, minutes: e.target.value })}
-                    className="w-16 py-2.5 text-center text-lg font-bold bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#0b132b]/20 text-slate-900"
+                    className="w-16 py-2.5 text-center text-lg font-bold bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#081a30]/20 text-slate-900"
                   >
                     {Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0')).map((m) => (
                       <option key={m} value={m}>
@@ -516,16 +494,15 @@ export default function DailyAttendance() {
                   </select>
                 </div>
 
-                {/* AM/PM */}
                 <div className="flex flex-col items-center">
                   <span className="text-[10px] font-bold text-slate-400 uppercase mb-1">Period</span>
                   <div className="flex flex-col gap-1">
                     <button
                       type="button"
                       onClick={() => setTimeModal({ ...timeModal, period: 'AM' })}
-                      className={`px-3 py-1 text-xs font-bold rounded-lg border ${
+                      className={`px-3 py-1 text-xs font-bold rounded-lg border cursor-pointer ${
                         timeModal.period === 'AM'
-                          ? 'bg-[#0b132b] text-white border-[#0b132b]'
+                          ? 'bg-[#081a30] text-white border-[#081a30]'
                           : 'bg-slate-50 text-slate-600 border-slate-200'
                       }`}
                     >
@@ -534,9 +511,9 @@ export default function DailyAttendance() {
                     <button
                       type="button"
                       onClick={() => setTimeModal({ ...timeModal, period: 'PM' })}
-                      className={`px-3 py-1 text-xs font-bold rounded-lg border ${
+                      className={`px-3 py-1 text-xs font-bold rounded-lg border cursor-pointer ${
                         timeModal.period === 'PM'
-                          ? 'bg-[#0b132b] text-white border-[#0b132b]'
+                          ? 'bg-[#081a30] text-white border-[#081a30]'
                           : 'bg-slate-50 text-slate-600 border-slate-200'
                       }`}
                     >
@@ -546,7 +523,6 @@ export default function DailyAttendance() {
                 </div>
               </div>
 
-              {/* Quick Presets */}
               <div className="pt-2 border-t border-slate-100">
                 <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-2">
                   Quick Presets
@@ -562,7 +538,7 @@ export default function DailyAttendance() {
                       h = h % 12 || 12;
                       applyTime(`${String(h).padStart(2, '0')}:${m} ${p}`);
                     }}
-                    className="px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl hover:bg-slate-100 text-slate-700"
+                    className="px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl hover:bg-slate-100 text-slate-700 cursor-pointer"
                   >
                     Current Time (Now)
                   </button>
@@ -570,7 +546,7 @@ export default function DailyAttendance() {
                   <button
                     type="button"
                     onClick={() => applyTime('09:00 AM')}
-                    className="px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl hover:bg-slate-100 text-slate-700"
+                    className="px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl hover:bg-slate-100 text-slate-700 cursor-pointer"
                   >
                     09:00 AM (Shift Start)
                   </button>
@@ -578,7 +554,7 @@ export default function DailyAttendance() {
                   <button
                     type="button"
                     onClick={() => applyTime('06:00 PM')}
-                    className="px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl hover:bg-slate-100 text-slate-700"
+                    className="px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl hover:bg-slate-100 text-slate-700 cursor-pointer"
                   >
                     06:00 PM (Shift End)
                   </button>
@@ -586,19 +562,18 @@ export default function DailyAttendance() {
                   <button
                     type="button"
                     onClick={() => applyTime('')}
-                    className="px-3 py-2 text-xs font-semibold bg-rose-50 border border-rose-200 rounded-xl hover:bg-rose-100 text-rose-700"
+                    className="px-3 py-2 text-xs font-semibold bg-rose-50 border border-rose-200 rounded-xl hover:bg-rose-100 text-rose-700 cursor-pointer"
                   >
                     Clear Time (--:--)
                   </button>
                 </div>
               </div>
 
-              {/* Confirm Button */}
               <div className="pt-2 flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setTimeModal((p) => ({ ...p, isOpen: false }))}
-                  className="px-4 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                  className="px-4 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -609,7 +584,7 @@ export default function DailyAttendance() {
                       `${timeModal.hours}:${timeModal.minutes} ${timeModal.period}`
                     );
                   }}
-                  className="px-5 py-2 bg-[#0b132b] text-white rounded-xl text-xs font-semibold hover:bg-[#1c2541] shadow-sm"
+                  className="px-5 py-2 bg-[#081a30] text-white rounded-xl text-xs font-semibold hover:bg-[#0c2443] shadow-xs cursor-pointer"
                 >
                   Apply Time
                 </button>
