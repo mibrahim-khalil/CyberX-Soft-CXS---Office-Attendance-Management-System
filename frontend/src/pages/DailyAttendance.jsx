@@ -9,13 +9,13 @@ import {
   ChevronRight,
   RefreshCw,
   X,
-  AlertCircle
+  AlertCircle,
+  PlusCircle,
+  Palmtree,
+  Trash2
 } from 'lucide-react';
 import api from '../api/axios.js';
 
-/**
- * Client-side calculation helper for instant feedback in the table
- */
 function computeLiveHours(checkIn, checkOut, status) {
   if (['Absent', 'Leave', 'On Leave', 'Holiday'].includes(status)) return 0;
   if (!checkIn || !checkOut) return 0;
@@ -51,11 +51,24 @@ export default function DailyAttendance() {
 
   const [records, setRecords] = useState([]);
   const [employees, setEmployees] = useState([]);
+  const [holidays, setHolidays] = useState([]);
+  const [isWeekendDay, setIsWeekendDay] = useState(false);
+  const [holidayInfo, setHolidayInfo] = useState({ isHoliday: false, reason: '' });
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState({ type: '', text: '' });
 
-  // Dedicated Time Modal State
+  // Holiday Modal State
+  const [holidayModal, setHolidayModal] = useState({
+    isOpen: false,
+    title: '',
+    dateOnly: selectedDate,
+    description: '',
+    saving: false
+  });
+
+  // Time Modal State
   const [timeModal, setTimeModal] = useState({
     isOpen: false,
     empId: null,
@@ -68,16 +81,37 @@ export default function DailyAttendance() {
 
   useEffect(() => {
     fetchAttendanceData(selectedDate);
+    fetchHolidays();
   }, [selectedDate]);
+
+  const fetchHolidays = async () => {
+    try {
+      const res = await api.get('/holidays');
+      if (res.data?.success) {
+        setHolidays(res.data.data || []);
+      }
+    } catch {
+      // Non-critical if holidays fail
+    }
+  };
 
   const fetchAttendanceData = async (dateStr) => {
     setLoading(true);
     setStatusMessage({ type: '', text: '' });
 
     try {
-      const [empRes, attRes] = await Promise.all([
+      // Determine if selected date is Saturday (6) or Sunday (0)
+      const d = new Date(dateStr + 'T12:00:00Z');
+      const dayOfWeek = d.getUTCDay();
+      const isSatOrSun = dayOfWeek === 0 || dayOfWeek === 6;
+      setIsWeekendDay(isSatOrSun);
+
+      const [empRes, attRes, holRes] = await Promise.all([
         api.get('/employees').catch(() => ({ data: [] })),
-        api.get(`/attendance?date=${dateStr}`).catch(() => ({ data: [] }))
+        api.get(`/attendance/daily?date=${dateStr}`).catch(() =>
+          api.get(`/attendance?date=${dateStr}`).catch(() => ({ data: [] }))
+        ),
+        api.get('/holidays').catch(() => ({ data: { data: [] } }))
       ]);
 
       let empList = [];
@@ -87,10 +121,23 @@ export default function DailyAttendance() {
 
       let attList = [];
       if (Array.isArray(attRes.data)) attList = attRes.data;
-      else if (Array.isArray(attRes.data?.data)) attList = attRes.data.data;
-      else if (Array.isArray(attRes.data?.attendance)) attList = attRes.data.attendance;
       else if (Array.isArray(attRes.data?.records)) attList = attRes.data.records;
+      else if (Array.isArray(attRes.data?.data)) attList = attRes.data.data;
 
+      const registeredHols = holRes.data?.data || [];
+      setHolidays(registeredHols);
+
+      const matchedHol = registeredHols.find((h) => h.dateOnly === dateStr);
+      const isOffDay = isSatOrSun || Boolean(matchedHol);
+      const offReason = matchedHol
+        ? matchedHol.title
+        : isSatOrSun
+        ? dayOfWeek === 0
+          ? 'Sunday (Weekend Off)'
+          : 'Saturday (Weekend Off)'
+        : '';
+
+      setHolidayInfo({ isHoliday: isOffDay, reason: offReason });
       setEmployees(empList);
 
       const merged = empList
@@ -104,13 +151,17 @@ export default function DailyAttendance() {
             return String(attEmpId) === String(empId);
           });
 
-          const currentIn = existing?.checkIn || '';
-          const currentOut = existing?.checkOut || '';
-          const currentStatus = existing?.status || 'Present';
-          const calcHours =
-            existing?.workingHours ??
-            existing?.hours ??
-            computeLiveHours(currentIn, currentOut, currentStatus);
+          // DEFAULT: If it's Saturday/Sunday or a Holiday, default to 'Holiday', else 'Present'
+          const defaultStatus = isOffDay ? 'Holiday' : 'Present';
+          const currentStatus = existing?.status || defaultStatus;
+          const isOffStatus = ['Absent', 'Leave', 'On Leave', 'Holiday'].includes(currentStatus);
+
+          const currentIn = isOffStatus ? '' : (existing?.checkIn || (isOffDay ? '' : '09:00 AM'));
+          const currentOut = isOffStatus ? '' : (existing?.checkOut || (isOffDay ? '' : '06:00 PM'));
+
+          const calcHours = isOffStatus
+            ? 0
+            : (existing?.workingHours ?? existing?.hours ?? computeLiveHours(currentIn, currentOut, currentStatus));
 
           return {
             employeeId: empId,
@@ -122,8 +173,8 @@ export default function DailyAttendance() {
             checkOut: currentOut,
             status: currentStatus,
             workingHours: calcHours,
-            absenceReason: existing?.absenceReason || 'None',
-            remarks: existing?.remarks || ''
+            absenceReason: existing?.absenceReason || (currentStatus === 'Holiday' ? 'Official Holiday / Weekend' : 'None'),
+            remarks: existing?.remarks || (isOffDay ? offReason : '')
           };
         });
 
@@ -151,20 +202,55 @@ export default function DailyAttendance() {
     setSelectedDate(new Date().toISOString().split('T')[0]);
   };
 
-  const handleMarkAllPresent = () => {
+  const handleMarkAll = (targetStatus) => {
     setRecords((prev) =>
       prev.map((r) => {
-        const inTime = r.checkIn || '09:00 AM';
-        const outTime = r.checkOut || '06:00 PM';
+        const isOff = ['Absent', 'Leave', 'On Leave', 'Holiday'].includes(targetStatus);
+        const inTime = isOff ? '' : (r.checkIn || '09:00 AM');
+        const outTime = isOff ? '' : (r.checkOut || '06:00 PM');
         return {
           ...r,
-          status: 'Present',
+          status: targetStatus,
           checkIn: inTime,
           checkOut: outTime,
-          workingHours: computeLiveHours(inTime, outTime, 'Present')
+          workingHours: isOff ? 0 : computeLiveHours(inTime, outTime, targetStatus)
         };
       })
     );
+  };
+
+  const handleCreateHoliday = async (e) => {
+    e.preventDefault();
+    if (!holidayModal.title || !holidayModal.dateOnly) return;
+    setHolidayModal((p) => ({ ...p, saving: true }));
+
+    try {
+      const res = await api.post('/holidays', {
+        title: holidayModal.title,
+        dateOnly: holidayModal.dateOnly,
+        description: holidayModal.description
+      });
+
+      if (res.data?.success) {
+        setStatusMessage({ type: 'success', text: `Holiday "${holidayModal.title}" created successfully!` });
+        setHolidayModal({ isOpen: false, title: '', dateOnly: selectedDate, description: '', saving: false });
+        await fetchAttendanceData(selectedDate);
+        await fetchHolidays();
+      }
+    } catch (err) {
+      setStatusMessage({ type: 'error', text: err.response?.data?.message || 'Failed to add holiday' });
+      setHolidayModal((p) => ({ ...p, saving: false }));
+    }
+  };
+
+  const handleDeleteHoliday = async (holId) => {
+    try {
+      await api.delete(`/holidays/${holId}`);
+      await fetchHolidays();
+      await fetchAttendanceData(selectedDate);
+    } catch (err) {
+      console.error('Delete holiday error:', err);
+    }
   };
 
   const openTimePicker = (empId, empName, field, currentValue) => {
@@ -258,8 +344,7 @@ export default function DailyAttendance() {
 
       try {
         await api.post('/attendance/bulk', payload);
-      } catch (bulkErr) {
-        // Fallback: save one by one if bulk route encountered an issue
+      } catch {
         for (const item of payload.records) {
           await api.post('/attendance', { ...item, date: selectedDate });
         }
@@ -267,10 +352,9 @@ export default function DailyAttendance() {
 
       setStatusMessage({
         type: 'success',
-        text: `Attendance for ${selectedDate} saved & hours calculated successfully!`
+        text: `Attendance for ${selectedDate} saved successfully!`
       });
 
-      // Reload fresh data from database
       await fetchAttendanceData(selectedDate);
       setTimeout(() => setStatusMessage({ type: '', text: '' }), 3500);
     } catch (err) {
@@ -293,7 +377,7 @@ export default function DailyAttendance() {
 
   return (
     <div className="w-full space-y-6 pb-16 font-['Plus_Jakarta_Sans',sans-serif]">
-      {/* ACTION BAR: Date Switcher & Action Buttons */}
+      {/* ACTION BAR: Date Switcher, Holiday Manager, and Save */}
       <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-xs flex flex-col md:flex-row items-center justify-between gap-4">
         <div className="flex items-center gap-2 w-full md:w-auto">
           <button
@@ -331,29 +415,67 @@ export default function DailyAttendance() {
           </button>
         </div>
 
-        <div className="flex items-center gap-2.5 w-full md:w-auto justify-end">
+        <div className="flex items-center gap-2.5 w-full md:w-auto justify-end flex-wrap">
+          {/* Add Holiday Button */}
           <button
-            onClick={handleMarkAllPresent}
-            className="px-4 py-2.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all active:scale-95 cursor-pointer"
+            onClick={() =>
+              setHolidayModal({
+                isOpen: true,
+                title: '',
+                dateOnly: selectedDate,
+                description: '',
+                saving: false
+              })
+            }
+            className="px-3.5 py-2.5 border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition cursor-pointer"
           >
-            <Users className="w-4 h-4 text-slate-500" />
-            <span>Mark All Present</span>
+            <Palmtree className="w-4 h-4 text-amber-600" />
+            <span>Mark as Holiday</span>
+          </button>
+
+          {/* Quick Mark All Dropdown / Buttons */}
+          <button
+            onClick={() => handleMarkAll('Present')}
+            className="px-3 py-2.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-semibold transition cursor-pointer"
+          >
+            All Present
+          </button>
+
+          <button
+            onClick={() => handleMarkAll('Holiday')}
+            className="px-3 py-2.5 border border-purple-200 hover:bg-purple-50 text-purple-700 rounded-xl text-xs font-semibold transition cursor-pointer"
+          >
+            All Holiday
           </button>
 
           <button
             onClick={handleSaveAll}
             disabled={saving}
-            className="px-5 py-2.5 bg-[#081a30] hover:bg-[#0c2443] text-white rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all shadow-xs active:scale-95 disabled:opacity-50 cursor-pointer"
+            className="px-5 py-2.5 bg-[#081a30] hover:bg-[#0c2443] text-white rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition shadow-xs active:scale-95 disabled:opacity-50 cursor-pointer"
           >
-            {saving ? (
-              <RefreshCw className="w-4 h-4 animate-spin" />
-            ) : (
-              <Save className="w-4 h-4 text-white" />
-            )}
+            {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4 text-white" />}
             <span>Save All Changes</span>
           </button>
         </div>
       </div>
+
+      {/* WEEKEND / HOLIDAY BANNER */}
+      {holidayInfo.isHoliday && (
+        <div className="p-4 bg-purple-50 border border-purple-200 rounded-2xl flex items-center justify-between text-xs font-semibold text-purple-900 animate-in fade-in">
+          <div className="flex items-center gap-2.5">
+            <Palmtree className="w-5 h-5 text-purple-600 shrink-0" />
+            <div>
+              <p className="font-bold text-sm text-purple-950">Official Off / Holiday Active</p>
+              <p className="text-purple-700 mt-0.5">
+                {holidayInfo.reason} • Records default to <strong>Holiday</strong> with 0 working hours.
+              </p>
+            </div>
+          </div>
+          <span className="px-3 py-1 bg-purple-200/60 rounded-xl text-purple-900 uppercase tracking-wider text-[10px] font-bold">
+            No Auto-Absent
+          </span>
+        </div>
+      )}
 
       {/* STATUS BANNER */}
       {statusMessage.text && (
@@ -409,7 +531,7 @@ export default function DailyAttendance() {
 
                   return (
                     <tr key={r.employeeId || idx} className="hover:bg-slate-50/50 transition-colors">
-                      {/* Employee Name & Code */}
+                      {/* Employee Info */}
                       <td className="py-4 px-6">
                         <div className="flex items-center gap-3">
                           <div className="w-9 h-9 rounded-xl bg-[#081a30] text-white font-bold text-xs flex items-center justify-center shrink-0">
@@ -422,14 +544,12 @@ export default function DailyAttendance() {
                         </div>
                       </td>
 
-                      {/* Check In Button */}
+                      {/* Check In */}
                       <td className="py-4 px-6">
                         <button
                           type="button"
                           disabled={isOff}
-                          onClick={() =>
-                            openTimePicker(r.employeeId, r.fullName, 'checkIn', r.checkIn)
-                          }
+                          onClick={() => openTimePicker(r.employeeId, r.fullName, 'checkIn', r.checkIn)}
                           className={`w-full max-w-[130px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-between transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                             r.checkIn
                               ? 'bg-blue-50/60 border-blue-200 text-blue-900'
@@ -441,14 +561,12 @@ export default function DailyAttendance() {
                         </button>
                       </td>
 
-                      {/* Check Out Button */}
+                      {/* Check Out */}
                       <td className="py-4 px-6">
                         <button
                           type="button"
                           disabled={isOff}
-                          onClick={() =>
-                            openTimePicker(r.employeeId, r.fullName, 'checkOut', r.checkOut)
-                          }
+                          onClick={() => openTimePicker(r.employeeId, r.fullName, 'checkOut', r.checkOut)}
                           className={`w-full max-w-[130px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-between transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                             r.checkOut
                               ? 'bg-indigo-50/60 border-indigo-200 text-indigo-900'
@@ -460,7 +578,7 @@ export default function DailyAttendance() {
                         </button>
                       </td>
 
-                      {/* Working Hours Badge */}
+                      {/* Calculated Hours */}
                       <td className="py-4 px-6 text-center">
                         <span
                           className={`inline-block px-2.5 py-1 rounded-lg text-xs font-mono font-bold ${
@@ -475,7 +593,7 @@ export default function DailyAttendance() {
                         </span>
                       </td>
 
-                      {/* Status Dropdown */}
+                      {/* Status Selector */}
                       <td className="py-4 px-6">
                         <select
                           value={r.status === 'Leave' ? 'On Leave' : r.status}
@@ -517,6 +635,7 @@ export default function DailyAttendance() {
                           className="w-full px-3 py-2 bg-slate-50 border border-slate-200/80 rounded-xl text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#081a30]/20"
                         >
                           <option value="None">None / -</option>
+                          <option value="Official Holiday / Weekend">Official Holiday / Weekend</option>
                           <option value="Sick Leave">Sick Leave</option>
                           <option value="Casual Leave">Casual Leave</option>
                           <option value="Emergency">Emergency</option>
@@ -525,7 +644,7 @@ export default function DailyAttendance() {
                         </select>
                       </td>
 
-                      {/* Remarks Input */}
+                      {/* Remarks */}
                       <td className="py-4 px-6">
                         <input
                           type="text"
@@ -550,6 +669,110 @@ export default function DailyAttendance() {
           </table>
         </div>
       </div>
+
+      {/* HOLIDAY MANAGER MODAL */}
+      {holidayModal.isOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-slate-100 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/60">
+              <div className="flex items-center gap-2">
+                <Palmtree className="w-5 h-5 text-amber-600" />
+                <h3 className="font-bold text-slate-900 text-sm">Add Official Holiday</h3>
+              </div>
+              <button
+                onClick={() => setHolidayModal((p) => ({ ...p, isOpen: false }))}
+                className="w-8 h-8 rounded-lg hover:bg-slate-200/60 flex items-center justify-center text-slate-400 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateHoliday} className="p-6 space-y-4">
+              <div>
+                <label className="text-xs font-bold text-slate-600 uppercase mb-1 block">
+                  Holiday Title / Occasion
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Eid-ul-Fitr, Independence Day"
+                  value={holidayModal.title}
+                  onChange={(e) => setHolidayModal({ ...holidayModal, title: e.target.value })}
+                  className="w-full px-3.5 py-2.5 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#081a30]/20"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-600 uppercase mb-1 block">Date</label>
+                <input
+                  type="date"
+                  required
+                  value={holidayModal.dateOnly}
+                  onChange={(e) => setHolidayModal({ ...holidayModal, dateOnly: e.target.value })}
+                  className="w-full px-3.5 py-2.5 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#081a30]/20"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-600 uppercase mb-1 block">Description (Optional)</label>
+                <textarea
+                  rows={2}
+                  placeholder="Additional notes for staff..."
+                  value={holidayModal.description}
+                  onChange={(e) => setHolidayModal({ ...holidayModal, description: e.target.value })}
+                  className="w-full px-3.5 py-2 text-xs font-medium bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#081a30]/20"
+                />
+              </div>
+
+              {/* Existing Registered Holidays List */}
+              {holidays.length > 0 && (
+                <div className="pt-2 border-t border-slate-100">
+                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">
+                    Registered Holidays ({holidays.length})
+                  </p>
+                  <div className="max-h-28 overflow-y-auto space-y-1.5 pr-1">
+                    {holidays.map((h) => (
+                      <div
+                        key={h._id}
+                        className="p-2 bg-slate-50 rounded-xl border border-slate-200/80 flex items-center justify-between text-xs"
+                      >
+                        <div>
+                          <span className="font-semibold text-slate-800">{h.title}</span>
+                          <span className="font-mono text-slate-400 text-[11px] ml-2">({h.dateOnly})</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteHoliday(h._id)}
+                          className="text-rose-500 hover:text-rose-700 p-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="pt-3 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setHolidayModal((p) => ({ ...p, isOpen: false }))}
+                  className="px-4 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={holidayModal.saving}
+                  className="px-5 py-2 bg-[#081a30] text-white rounded-xl text-xs font-semibold hover:bg-[#0c2443] shadow-xs cursor-pointer disabled:opacity-50"
+                >
+                  {holidayModal.saving ? 'Saving...' : 'Add Holiday'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* UNCLIPPED TIME PICKER MODAL */}
       {timeModal.isOpen && (
@@ -693,9 +916,7 @@ export default function DailyAttendance() {
                 <button
                   type="button"
                   onClick={() => {
-                    applyTime(
-                      `${timeModal.hours}:${timeModal.minutes} ${timeModal.period}`
-                    );
+                    applyTime(`${timeModal.hours}:${timeModal.minutes} ${timeModal.period}`);
                   }}
                   className="px-5 py-2 bg-[#081a30] text-white rounded-xl text-xs font-semibold hover:bg-[#0c2443] shadow-xs cursor-pointer"
                 >
