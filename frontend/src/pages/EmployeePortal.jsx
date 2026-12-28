@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Clock,
   Calendar,
@@ -35,6 +35,7 @@ export default function EmployeePortal() {
   const [stats, setStats] = useState({
     presentDays: 0,
     workingHours: 0,
+    totalHours: 0,
     onTimeRate: 100,
     totalBreakMinutes: 0
   });
@@ -92,6 +93,25 @@ export default function EmployeePortal() {
   useEffect(() => {
     loadPortalData();
   }, []);
+
+  // Compute total working hours accurately (from stats or sum of history records)
+  const displayTotalHours = useMemo(() => {
+    const statHours = stats.workingHours ?? stats.totalHours ?? stats.totalWorkingHours ?? stats.hours;
+    if (statHours !== undefined && statHours !== null && statHours !== '' && !isNaN(Number(statHours))) {
+      return Number(statHours).toFixed(1);
+    }
+
+    // Fallback: Calculate from attendance history records
+    if (Array.isArray(history) && history.length > 0) {
+      const total = history.reduce((acc, curr) => {
+        const h = parseFloat(curr.workingHours || curr.hours || 0);
+        return acc + (isNaN(h) ? 0 : h);
+      }, 0);
+      return total > 0 ? total.toFixed(1) : '0';
+    }
+
+    return '0';
+  }, [stats, history]);
 
   // Punch In Handler
   const handlePunchIn = async () => {
@@ -269,10 +289,11 @@ export default function EmployeePortal() {
 
       {/* KPI METRIC CARDS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Days Present */}
         <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Days Present</p>
-            <h3 className="text-2xl font-bold text-slate-900 mt-1">{stats.presentDays} days</h3>
+            <h3 className="text-2xl font-bold text-slate-900 mt-1">{stats.presentDays ?? 0} days</h3>
             <p className="text-xs text-slate-400 mt-0.5">This month's attendance</p>
           </div>
           <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center">
@@ -280,10 +301,11 @@ export default function EmployeePortal() {
           </div>
         </div>
 
+        {/* Working Hours */}
         <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Working Hours</p>
-            <h3 className="text-2xl font-bold text-slate-900 mt-1">{stats.workingHours} hrs</h3>
+            <h3 className="text-2xl font-bold text-slate-900 mt-1">{displayTotalHours} hrs</h3>
             <p className="text-xs text-slate-400 mt-0.5">Net productive hours</p>
           </div>
           <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
@@ -291,10 +313,11 @@ export default function EmployeePortal() {
           </div>
         </div>
 
+        {/* On-Time Score */}
         <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">On-Time Score</p>
-            <h3 className="text-2xl font-bold text-slate-900 mt-1">{stats.onTimeRate}%</h3>
+            <h3 className="text-2xl font-bold text-slate-900 mt-1">{stats.onTimeRate ?? 100}%</h3>
             <p className="text-xs text-slate-400 mt-0.5">{stats.lateDays || 0} late arrivals</p>
           </div>
           <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
@@ -302,6 +325,7 @@ export default function EmployeePortal() {
           </div>
         </div>
 
+        {/* Total Break Time */}
         <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Break Time</p>
