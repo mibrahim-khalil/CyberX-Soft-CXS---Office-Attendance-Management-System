@@ -204,7 +204,6 @@ export default function Dashboard() {
   const [absentList, setAbsentList] = useState([]);
   const [lateList, setLateList] = useState([]);
 
-  // Clean time formatter: strips seconds & unifies to clean Plus Jakarta Sans 12h
   const formatTimeClean = (val) => {
     if (!val) return '--:--';
     const parts = val.split(':');
@@ -319,7 +318,7 @@ export default function Dashboard() {
   };
 
   return (
-    <div className="w-full space-y-8">
+    <div className="w-full space-y-8 font-['Plus_Jakarta_Sans',sans-serif]">
       {/* ================= TOP ACTION BAR ================= */}
       <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -593,7 +592,7 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* ================= 3. TODAY'S RECORDS TABLE (PLUS JAKARTA SANS FONT) ================= */}
+      {/* ================= 3. TODAY'S RECORDS TABLE ================= */}
       <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
         <div className="p-6 border-b border-slate-100 flex items-center justify-between">
           <div>
