@@ -74,13 +74,33 @@ const StatusPill = ({ status }) => {
   }
 };
 
-// Safe Helper to get clean code
-const safeEmployeeCode = (emp) => {
-  if (!emp) return 'EMP';
-  if (emp.employeeCode) return String(emp.employeeCode);
-  if (emp.employeeId) return String(emp.employeeId);
-  const idStr = String(emp._id || emp.id || '');
-  return idStr ? idStr.slice(-6).toUpperCase() : 'EMP';
+// Central MBG Employee Code Formatter
+const safeEmployeeCode = (emp, fallbackIdx) => {
+  if (!emp && fallbackIdx === undefined) return 'MBG-001';
+  let raw = typeof emp === 'object' && emp !== null
+    ? (emp.employeeCode || emp.employeeId || emp.code || emp._id || emp.id)
+    : emp;
+
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    if (fallbackIdx !== undefined) return `MBG-${String(fallbackIdx + 1).padStart(3, '0')}`;
+    return 'MBG-001';
+  }
+
+  const str = String(raw).trim();
+
+  if (/^(MBG|CXS|EMP)-/i.test(str)) {
+    return str.replace(/^(CXS|EMP)-/i, 'MBG-').toUpperCase();
+  }
+
+  if (/^\d+$/.test(str)) {
+    return `MBG-${str.padStart(3, '0')}`;
+  }
+
+  if (/^[0-9a-fA-F]{24}$/.test(str)) {
+    return `MBG-${str.slice(-4).toUpperCase()}`;
+  }
+
+  return `MBG-${str.toUpperCase()}`;
 };
 
 // Custom SIRA Popover Date Picker
@@ -293,7 +313,7 @@ export default function MonitoringDashboard() {
   const handleDownload = async (kind) => {
     try {
       setExportLoading(true);
-      const filename = `CXS_Daily_Monitoring_${date}.${kind === 'excel' ? 'xlsx' : 'pdf'}`;
+      const filename = `MBG_Daily_Monitoring_${date}.${kind === 'excel' ? 'xlsx' : 'pdf'}`;
       const res = await api.get(`/reports/export/${kind}?type=daily&date=${date}`, {
         responseType: 'blob'
       });
@@ -314,9 +334,9 @@ export default function MonitoringDashboard() {
   // Filter daily records
   const filteredRecords = useMemo(() => {
     if (!Array.isArray(records)) return [];
-    return records.filter((r) => {
+    return records.filter((r, idx) => {
       const name = (r.employeeId?.fullName || r.employeeId?.name || r.fullName || '').toLowerCase();
-      const empCode = safeEmployeeCode(r.employeeId).toLowerCase();
+      const empCode = safeEmployeeCode(r.employeeId, idx).toLowerCase();
       const term = searchTerm.toLowerCase();
       return name.includes(term) || empCode.includes(term);
     });
@@ -325,7 +345,7 @@ export default function MonitoringDashboard() {
   // Avatar Monogram Helper
   const getAvatarInfo = (name = '') => {
     const cleanName = typeof name === 'string' ? name.trim() : '';
-    if (!cleanName) return { initials: 'CX', colorClass: 'bg-slate-100 text-slate-700' };
+    if (!cleanName) return { initials: 'MB', colorClass: 'bg-slate-100 text-slate-700' };
     const parts = cleanName.split(' ');
     const initials = parts.length > 1 
       ? (parts[0][0] + parts[1][0]).toUpperCase() 
@@ -343,7 +363,7 @@ export default function MonitoringDashboard() {
   };
 
   return (
-    <div className="w-full space-y-6 pb-12 font-['Plus_Jakarta_Sans',sans-serif] antialiased text-slate-800">
+    <div className="w-full space-y-6 pb-12 font-sans antialiased text-slate-800">
       
       {/* Top Controls Action Strip */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 bg-white rounded-3xl border border-slate-100 shadow-sm">
@@ -356,7 +376,7 @@ export default function MonitoringDashboard() {
               Monitoring Dashboard
             </h2>
             <p className="text-xs text-slate-400 font-medium">
-              Read-only floor attendance status & employee logs
+              Live floor attendance status & employee punch logs
             </p>
           </div>
         </div>
@@ -385,7 +405,7 @@ export default function MonitoringDashboard() {
         </div>
       </div>
 
-      {/* SIRA 4-Card KPI Stat Strip */}
+      {/* 4-Card KPI Stat Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
         {/* Total Active Staff */}
         <div className="bg-white rounded-3xl border border-slate-100 p-5 sm:p-6 shadow-sm hover:shadow-md transition-all">
@@ -517,14 +537,14 @@ export default function MonitoringDashboard() {
                   </td>
                 </tr>
               ) : (
-                filteredRecords.map((r) => {
+                filteredRecords.map((r, idx) => {
                   const empObj = r.employeeId || {};
                   const empName = empObj.fullName || empObj.name || r.fullName || 'Staff Member';
-                  const empCode = safeEmployeeCode(empObj);
+                  const empCode = safeEmployeeCode(empObj, idx);
                   const { initials, colorClass } = getAvatarInfo(empName);
 
                   return (
-                    <tr key={r._id || Math.random()} className="hover:bg-slate-50/60 transition-colors">
+                    <tr key={r._id || idx} className="hover:bg-slate-50/60 transition-colors">
                       <td className="py-4 px-5">
                         <div className="flex items-center space-x-3">
                           <div className={`w-9 h-9 rounded-xl border flex items-center justify-center font-bold text-xs shrink-0 ${colorClass}`}>
@@ -532,7 +552,7 @@ export default function MonitoringDashboard() {
                           </div>
                           <div>
                             <div className="font-bold text-slate-900 tracking-tight">{empName}</div>
-                            <div className="text-[11px] text-slate-400 font-mono">{empCode}</div>
+                            <div className="text-[11px] text-[#0c2443] font-mono font-semibold">{empCode}</div>
                           </div>
                         </div>
                       </td>
@@ -594,9 +614,9 @@ export default function MonitoringDashboard() {
                 className="w-full appearance-none px-4 py-3 pr-10 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0c2443]/10 focus:border-[#0c2443] transition-all shadow-sm cursor-pointer"
               >
                 <option value="">Choose an employee...</option>
-                {employees.map((emp) => {
+                {employees.map((emp, idx) => {
                   const empId = emp._id || emp.id;
-                  const empCode = safeEmployeeCode(emp);
+                  const empCode = safeEmployeeCode(emp, idx);
                   return (
                     <option key={empId} value={empId}>
                       {emp.fullName || emp.name} ({empCode})
